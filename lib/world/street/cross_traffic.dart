@@ -142,6 +142,7 @@ class CrossTraffic {
   final _segments = <StreetSegment>[];
   final _arterials = <StreetSegment>[];
   final _byNode = <int, List<StreetSegment>>{};
+  final _nets = <List<StreetSegment>>[];
   final _stopNodes = <int>{};
   final _live = <StreetSegment>{};
 
@@ -256,6 +257,9 @@ class CrossTraffic {
         if (j.hasStop && !j.hasSignal) _stopNodes.add(_nodeKey(j.center));
       }
     }
+    _nets
+      ..clear()
+      ..addAll(_small(_live.toList(), _byNode));
     // Retire any active car whose segment was unloaded.
     _active.removeWhere((c) => c.segment == null || !_live.contains(c.segment));
     _lanes.removeWhere((key, _) => !_live.contains(key.$1));
@@ -263,6 +267,47 @@ class CrossTraffic {
       final known = c.route.indexWhere((r) => !_live.contains(r.$1));
       if (known >= 0) c.route.length = known;
     }
+  }
+
+  /// Nameless lanes that meet no street, less than 250 m in all.
+  static List<List<StreetSegment>> _small(
+    List<StreetSegment> all,
+    Map<int, List<StreetSegment>> at,
+  ) {
+    final seen = <StreetSegment>{}, small = <List<StreetSegment>>[];
+    for (final first in all) {
+      if (!seen.add(first)) continue;
+      final net = [first];
+      var length = 0.0, street = false;
+      for (var i = 0; i < net.length; i++) {
+        final seg = net[i];
+        length += seg.length;
+        street |= seg.street.roadClass > 2 || seg.street.name.isNotEmpty;
+        for (final end in [seg.start, seg.end]) {
+          net.addAll(at[_nodeKey(end)]!.where(seen.add));
+        }
+      }
+      if (!street && length < 250) small.add(net);
+    }
+    return small;
+  }
+
+  /// Leaves out turning places and yards: small nets that never lead away from
+  /// the roadside, like the one on the cliff at the Devil's Slide tunnel.
+  /// Nobody drives round in those.
+  void _dropYards(SurfaceHit Function(double x, double z) surfaceAt) {
+    final clear = highwayClear;
+    if (clear == null) return;
+    bool beside(V3 p) => !clear(V3(p.x, surfaceAt(p.x, p.z).height, p.z), 28);
+    for (final net in _nets) {
+      if (!net.every((s) => beside(s.start) && beside(s.end))) continue;
+      _segments.removeWhere(net.contains);
+      for (final seg in net) {
+        _byNode.remove(_nodeKey(seg.start));
+        _byNode.remove(_nodeKey(seg.end));
+      }
+    }
+    _nets.clear();
   }
 
   static int _nodeKey(V3 p) =>
@@ -282,6 +327,8 @@ class CrossTraffic {
       _active.clear();
       return;
     }
+    if (_nets.isNotEmpty) _dropYards(surfaceAt);
+    if (_segments.isEmpty) return;
     final target = (_pool.length * density).round().clamp(0, _pool.length);
     final pPos = player.position;
     final anchor = focus ?? pPos;

@@ -59,6 +59,31 @@ void main() {
     });
   }
 
+  test('sparks start on the face of the rail, not behind it', () {
+    final contacts = Collisions(
+      road,
+      RoadFeatures(guardRails: [GuardRail(s - 60, s + 60, 1)]),
+      [],
+    );
+    final car = Car(surface)
+      ..reset(spot + const V3(-3, 0, 0), -math.pi / 2 + .15, speed: 35);
+    final right = road.at(s).right;
+    final face = Pavement.of(road.at(s)).right;
+    var seen = 0;
+    var at = s;
+    for (var i = 0; i < 30; i++) {
+      contacts.step(car, at, 1 / 60, const DriveInput());
+      at = road.project(car.state.position.x, car.state.position.z, hint: at);
+      for (final (place, out, what) in contacts.rubs) {
+        seen++;
+        expect(what, Solid.rail);
+        expect(out.dot(right), lessThan(-.99));
+        expect((place - spot).dot(right), closeTo(face, .02));
+      }
+    }
+    expect(seen, greaterThan(0));
+  });
+
   for (final north in [false, true]) {
     test(
       'square bumper contact slows a ${north ? "north" : "south"}bound car',

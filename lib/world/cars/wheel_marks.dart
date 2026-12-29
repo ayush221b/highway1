@@ -5,17 +5,22 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../../core/contracts.dart';
+import '../../core/solids.dart';
 import '../../sim/autopilot.dart';
 
-/// What the wheels leave behind and throw up: tracks in the sand, dust, spray,
-/// and foam on the water. Tracks stay until a wave reaches them.
+/// What the wheels leave behind and throw up: tracks in the sand, rubber and
+/// smoke on the road, dust, spray, and foam on the water. Tracks stay until a
+/// wave reaches them. Bodywork that scrapes along a wall throws sparks.
 class WheelMarks {
   WheelMarks() {
     node
       ..add(_treads.node)
       ..add(_foam.node)
       ..add(_dust.node)
-      ..add(_spray.node);
+      ..add(_spray.node)
+      ..add(_sparks.node)
+      ..add(_flash.node)
+      ..add(_weld);
   }
 
   final node = Node(name: 'Wheel marks');
@@ -26,6 +31,18 @@ class WheelMarks {
   final _foam = _Copies(_flat(), _foamPicture(), 'Foam');
   final _dust = _Copies(_upright(), _dustPicture(), 'Dust');
   final _spray = _Copies(_upright(), _dropPicture(), 'Spray');
+  final _sparks = _Copies(_upright(), _sparkPicture(), 'Sparks');
+  final _flash = _Copies(_upright(), _flashPicture(), 'Contact');
+
+  /// What the sparks throw on the car, the rail and the road.
+  final _welding = PointLight(
+    color: vm.Vector3(1, .50, .17),
+    radius: .12,
+    range: 5.5,
+    intensity: 0,
+  );
+  late final _weld = Node(name: 'Spark light')
+    ..addComponent(PointLightComponent(_welding));
 
   /// Instances are kept close to this place, so 32 bits are enough.
   V3 _home = V3.zero;
@@ -33,20 +50,33 @@ class WheelMarks {
   // Tracks: where they are and how dark, in a ring.
   final _x = Float64List(_most), _z = Float64List(_most);
   final _y = Float32List(_most), _dark = Float32List(_most);
+  final _rubber = Uint8List(_most);
   int _next = 0, _washed = 0;
   final _last = List<V3?>.filled(4, null);
 
   final _bits = <_Bit>[];
   final _discs = <_Bit>[];
+  final _glow = <_Spark>[];
+  double _sinceRub = 0;
+
+  // Metal catches and lets go: how hard it throws now, for how much longer,
+  // from which of the places that touch, and how much of that still glows.
+  double _throwing = 0, _until = 0, _heat = 0, _apart = 1;
+  int _hot = 0;
+  V3 _contact = V3.zero, _away = V3.zero;
+  V3? _eyeWas;
+  V3 _eyeMoves = V3.zero;
   final _random = math.Random(7);
   final _m = vm.Matrix4.zero();
   final _c = vm.Vector4.zero();
   double _age = 0, _sink = 0, _light = 1;
-  final _owed = Float64List(8);
+  final _owed = Float64List(13);
 
   /// How hard the car hit the water on this frame, 0..1.
   double splash = 0;
   bool _wet = false;
+
+  double _rain = 0;
 
   double _between(double a, double b) => a + (b - a) * _random.nextDouble();
 
@@ -57,6 +87,9 @@ class WheelMarks {
     _last.fillRange(0, 4, null);
     _bits.clear();
     _discs.clear();
+    _glow.clear();
+    _heat = 0;
+    _eyeWas = null;
     _next = _washed = 0;
     _wet = false;
   }
@@ -70,8 +103,11 @@ class WheelMarks {
     required double night,
     required WaterBody water,
     required DrivableSurface ground,
+    double wetness = 0,
+    Iterable<(V3, V3, Solid)> rubs = const [],
   }) {
     splash = 0;
+    _rain = wetness;
     _light = 1 - .88 * night.clamp(0.0, 1.0);
     if ((car.position - _home).length > 3000) {
       clear();
@@ -87,6 +123,15 @@ class WheelMarks {
         _wheel(i++, foot, dt, car, water, ground);
       }
       _afloat(dt, car, water);
+      if (_eyeWas case final was?) {
+        // A cut to another camera is not a movement.
+        final v = (eye - was) * (1 / dt);
+        _eyeMoves = v.length < 140 ? v : car.velocity;
+      } else {
+        _eyeMoves = car.velocity;
+      }
+      _eyeWas = eye;
+      _scrape(dt, car, tyres, ground, rubs, eye);
       _washAway(water);
       _move(dt, water);
     }
@@ -117,8 +162,12 @@ class WheelMarks {
       _splashFrom(i, foot, dt, car, top, deep, speed);
       return;
     }
-    if (!wheel.grounded || !loose) {
+    if (!wheel.grounded) {
       _last[i] = null;
+      return;
+    }
+    if (!loose) {
+      _onRoad(i, foot, wheel, dt, car, ground, speed);
       return;
     }
     if (sandy) _press(i, foot, wheel, ground, slip);
@@ -166,11 +215,188 @@ class WheelMarks {
     );
   }
 
+  /// A tyre that slides or spins on the road leaves rubber and smoke. On a wet
+  /// road it throws up mist instead.
+  void _onRoad(
+    int i,
+    V3 foot,
+    WheelState wheel,
+    double dt,
+    CarState car,
+    DrivableSurface ground,
+    double speed,
+  ) {
+    final hard =
+        wheel.surface == SurfaceKind.asphalt ||
+        wheel.surface == SurfaceKind.concrete ||
+        wheel.surface == SurfaceKind.paint;
+    if (!hard) {
+      _last[i] = null;
+      return;
+    }
+    // How fast the rubber moves over the road, metres a second.
+    final side = speed * math.sin(wheel.slipAngle.abs().clamp(0, 1.5));
+    final along = (wheel.spinRate * .37 - car.speed).abs();
+    final slide = math.sqrt(side * side + along * along);
+    final hot = ((slide - 2.4) / 7).clamp(0.0, 1.0) * (1 - _rain);
+    if (hot > .02) {
+      _press(i, foot, wheel, ground, hot, rubber: true);
+      // Close enough together at any speed to be one trail, not puffs.
+      _emit(i, dt, 10 + hot * (26 + speed * 2.6), () {
+        _bits.add(
+          _Bit(
+            foot + V3(_between(-.12, .12), .10, _between(-.12, .12)),
+            car.velocity * _between(.10, .34) +
+                V3(_between(-.9, .9), _between(.25, 1.1), _between(-.9, .9)),
+            life: _between(.9, 2.4),
+            small: .45,
+            large: _between(2.2, 4.6),
+            strength: _between(.05, .15) * (.3 + .7 * hot),
+            color: 4,
+            fall: -.35,
+            slow: 1.5,
+            turn: _between(0, 6.28),
+          ),
+        );
+      });
+    } else {
+      _last[i] = null;
+    }
+    if (_rain > .25 && speed > 8) {
+      _emit(i, dt, _rain * ((speed - 6) * .95).clamp(0, 26), () {
+        _bits.add(
+          _Bit(
+            foot + V3(_between(-.1, .1), .16, _between(-.1, .1)),
+            car.velocity * _between(.45, .78) +
+                V3(_between(-.6, .6), _between(.5, 1.8), _between(-.6, .6)),
+            life: _between(.45, 1.0),
+            small: .28,
+            large: _between(1.2, 2.6),
+            strength: _between(.10, .22) * _rain,
+            color: 0,
+            fall: .8,
+            slow: 1.4,
+            drops: _random.nextDouble() < .3,
+          ),
+        );
+      });
+    }
+  }
+
+  /// Steel on steel, or on concrete.
+  void _scrape(
+    double dt,
+    CarState car,
+    Iterable<V3> tyres,
+    DrivableSurface ground,
+    Iterable<(V3, V3, Solid)> rubs,
+    V3 eye,
+  ) {
+    final speed = car.velocity.length;
+    // A fast screen, or slow motion, draws several times between two steps of
+    // the car. Only a drawing with a step in it knows of the wall.
+    _sinceRub = math.min(_sinceRub + dt, .017);
+    _heat *= math.exp(-dt * 26);
+    if (_heat > .01) _contact = _contact + car.velocity * dt;
+    _apart += dt;
+    if (rubs.isEmpty || speed < 5) return;
+    final all = rubs.toList(), late = _sinceRub;
+    _sinceRub = 0;
+    // The first touch throws the most.
+    final first = _apart > .3;
+    _apart = 0;
+    _until -= late;
+    if (first || _until <= 0) {
+      _until = first ? .16 : _between(.018, .075);
+      _throwing = first
+          ? 2.2
+          : .42 + 1.3 * math.pow(_random.nextDouble(), 1.7).toDouble();
+      _hot = _random.nextInt(all.length);
+      if (first || _random.nextDouble() < .45) {
+        // Where it is seen best.
+        for (var i = 0; i < all.length; i++) {
+          final near = (all[i].$1 - eye).length;
+          if (near < (all[_hot].$1 - eye).length) _hot = i;
+        }
+      }
+    }
+    var low = double.infinity;
+    for (final t in tyres) {
+      low = math.min(low, t.y);
+    }
+    final eager = ((speed - 4) / 24).clamp(0.0, 1.0);
+    _owed[12] = math.min(46, _owed[12] + late * 1900 * eager * _throwing);
+    final floors = <int, _Floor>{};
+    while (_owed[12] >= 1) {
+      _owed[12] -= 1;
+      if (_glow.length >= 900) break;
+      final i = _random.nextDouble() < .82
+          ? _hot % all.length
+          : _random.nextInt(all.length);
+      final (at, out, what) = all[i];
+      final floor = floors[i] ??= () {
+        final hit = ground.sample(at.x, at.z, low);
+        return _Floor(at.x, hit.height, at.z, hit.normal);
+      }();
+      // A steel rail touches along its two ridges, a wall anywhere below the
+      // waist of the car.
+      final high = what == Solid.rail
+          ? (_random.nextBool() ? .56 : .72) + _between(-.03, .03)
+          : _between(.3, .72);
+      final from = V3(at.x, floor.y + high, at.z) + out * .02;
+      // Most are dust that burns up at once. A few are drops of steel that
+      // reach the road and jump.
+      final drop = _random.nextDouble() < .16;
+      final fan = math.pow(_random.nextDouble(), 1.6).toDouble();
+      _glow.add(
+        _Spark(
+          from - car.velocity * _between(0, late),
+          car.velocity * (drop ? _between(.35, .85) : _between(.12, .8)) +
+              out * (.3 + 5.2 * fan) +
+              V3(
+                _between(-1.1, 1.1),
+                _between(-1.6, 1.2) + 4.2 * fan * _random.nextDouble(),
+                _between(-1.1, 1.1),
+              ),
+          floor,
+          life: drop ? _between(.35, .95) : _between(.07, .34),
+          wide: drop ? _between(.005, .009) : _between(.0025, .0055),
+          bright: _between(.45, 1),
+          slow: drop ? .8 : _between(1.4, 3.2),
+        ),
+      );
+    }
+    final (at, out, what) = all[_hot % all.length];
+    final floor = floors[_hot % all.length]?.y ?? low;
+    _contact = V3(at.x, floor + (what == Solid.rail ? .62 : .5), at.z);
+    _away = out;
+    _heat = math.max(_heat, eager * math.min(1.25, .25 + _throwing));
+    // Burnt paint.
+    _emit(11, late, 26 * eager, () {
+      _bits.add(
+        _Bit(
+          _contact + out * _between(.02, .16),
+          car.velocity * _between(.35, .7) +
+              out * _between(.2, 1.4) +
+              V3(0, _between(.1, .9), 0),
+          life: _between(.35, .9),
+          small: .10,
+          large: _between(.6, 1.3),
+          strength: _between(.05, .13),
+          color: 4,
+          fall: -.5,
+          slow: 1.7,
+          turn: _between(0, 6.28),
+        ),
+      );
+    });
+  }
+
   void _emit(int slot, double dt, double perSecond, void Function() one) {
     _owed[slot] = math.min(6, _owed[slot] + perSecond * dt);
     while (_owed[slot] >= 1) {
       _owed[slot] -= 1;
-      if (_bits.length < 420) one();
+      if (_bits.length < 760) one();
     }
   }
 
@@ -180,8 +406,9 @@ class WheelMarks {
     V3 foot,
     WheelState wheel,
     DrivableSurface ground,
-    double slip,
-  ) {
+    double slip, {
+    bool rubber = false,
+  }) {
     final from = _last[i];
     if (from == null || (foot - from).length > 2.5) {
       _last[i] = foot;
@@ -199,7 +426,10 @@ class WheelMarks {
     _x[k] = x;
     _z[k] = z;
     _y[k] = hit.height;
-    _dark[k] = (wheel.surface == SurfaceKind.wetSand ? .46 : .38) + slip * .2;
+    _rubber[k] = rubber ? 1 : 0;
+    _dark[k] = rubber
+        ? .16 + slip * .5
+        : (wheel.surface == SurfaceKind.wetSand ? .46 : .38) + slip * .2;
     final wide = .27 + slip * .16, long = l * 1.12;
     // Lie on the slope: heights fall off against the normal.
     final rise = -(f.x * n.x + f.z * n.z) / n.y;
@@ -222,12 +452,13 @@ class WheelMarks {
       z - _home.z,
       1,
     );
-    _treads.set(
-      k,
-      _m,
-      _c..setValues(.075 * _light, .056 * _light, .036 * _light, _dark[k]),
-    );
+    _treads.set(k, _m, _tone(k));
   }
+
+  /// Damp sand, or rubber.
+  vm.Vector4 _tone(int k) => _rubber[k] == 1
+      ? (_c..setValues(.012, .012, .013, _dark[k]))
+      : (_c..setValues(.075 * _light, .056 * _light, .036 * _light, _dark[k]));
 
   /// The sea smooths out the tracks it runs over.
   void _washAway(WaterBody water) {
@@ -239,10 +470,7 @@ class WheelMarks {
       final top = water.waterAt(_x[k], _z[k]);
       if (top == null || top < _y[k] + .01) continue;
       _dark[k] = _dark[k] < .06 ? 0 : _dark[k] * .45;
-      _treads.shade(
-        k,
-        _c..setValues(.075 * _light, .056 * _light, .036 * _light, _dark[k]),
-      );
+      _treads.shade(k, _tone(k));
     }
   }
 
@@ -274,7 +502,7 @@ class WheelMarks {
           large: _between(.45, .85 + v * .025),
           strength: _between(.4, .8),
           color: 0,
-          drops: _random.nextDouble() < .86,
+          drops: _random.nextDouble() < .68,
           slow: .5,
         ),
       );
@@ -318,7 +546,7 @@ class WheelMarks {
             large: _between(.6, 1.2 + splash * 1.3),
             strength: _between(.4, .85),
             color: 0,
-            drops: n % 5 != 0,
+            drops: n % 3 != 0,
             slow: .4,
           ),
         );
@@ -364,6 +592,24 @@ class WheelMarks {
         ..at = b.at + b.velocity * dt;
     }
     _bits.removeWhere((b) => b.age >= b.life);
+    for (final b in _glow) {
+      b
+        ..age += dt
+        ..velocity = b.velocity * math.exp(-b.slow * dt) - V3(0, 9.81 * dt, 0)
+        ..at = b.at + b.velocity * dt;
+      final floor = b.floor.under(b.at) + .008;
+      if (b.at.y < floor && b.velocity.y < 0) {
+        final v = b.velocity, keep = _between(.55, .85);
+        b
+          ..at = V3(b.at.x, floor, b.at.z)
+          ..velocity = V3(
+            v.x * keep + _between(-.9, .9),
+            -v.y * _between(.25, .6) + _between(0, .7),
+            v.z * keep + _between(-.9, .9),
+          );
+      }
+    }
+    _glow.removeWhere((b) => b.age >= b.life);
     for (final b in _discs) {
       b
         ..age += dt
@@ -381,6 +627,7 @@ class WheelMarks {
 
   static const _tints = [
     (.93, .96, .97), (.66, .55, .40), (.42, .34, .25), (.34, .27, .19), //
+    (.80, .81, .82),
   ];
 
   void _draw(V3 eye, double light) {
@@ -395,17 +642,23 @@ class WheelMarks {
         ..setRotationZ(0);
       final turn = math.atan2(toEye.x, toEye.z),
           lean = -math.atan2(toEye.y, flat);
-      _m
-        ..setIdentity()
-        ..setTranslationRaw(b.at.x - _home.x, b.at.y, b.at.z - _home.z)
-        ..rotateY(turn)
-        ..rotateX(lean)
-        ..rotateZ(b.turn)
-        ..scaleByDouble(size, size, 1, 1);
+      if (b.drops) {
+        // Drops stretch along their flight, the faster the longer.
+        final v = b.velocity.length, long = 1 + math.min(1.8, v * .11);
+        _along(b.at, b.velocity, eye, size * long, size / math.sqrt(long));
+      } else {
+        _m
+          ..setIdentity()
+          ..setTranslationRaw(b.at.x - _home.x, b.at.y, b.at.z - _home.z)
+          ..rotateY(turn)
+          ..rotateX(lean)
+          ..rotateZ(b.turn)
+          ..scaleByDouble(size, size, 1, 1);
+      }
       final (r, g, bl) = _tints[b.color];
       // Appears at once and thins out. Nothing right in front of the lens.
       final near = ((toEye.length - .8) / 1.4).clamp(0.0, 1.0);
-      final haze = b.color == 0 && !b.drops ? .45 : 1.0;
+      final haze = b.color == 0 && !b.drops ? .5 : 1.0;
       final fade = math.min(1, t * 9) * (1 - t) * near * b.strength * haze;
       _c.setValues(r * light, g * light, bl * light, fade);
       (b.drops ? _spray : _dust).put(_m, _c);
@@ -421,6 +674,60 @@ class WheelMarks {
     }
     _spray.end();
     _dust.end();
+    _sparks.begin();
+    for (final b in _glow) {
+      // As long as it moves across the lens while the shutter is open, and
+      // never wider than a thread, however near.
+      final t = b.age / b.life, far = (eye - b.at).length;
+      if (far < .35) continue;
+      final wide = (b.wide * (1 - .45 * t)).clamp(far * .0009, far * .0030);
+      _along(b.at, b.velocity - _eyeMoves, eye, 0, wide, .011, wide * 2);
+      // White hot, yellow, orange, a last red.
+      final hot = 1 - t, bright = 30 * b.bright * (.12 + .88 * hot * hot);
+      _c.setValues(
+        bright,
+        bright * (.16 + .66 * hot * hot),
+        bright * (.02 + .46 * hot * hot * hot),
+        math.min(1, hot * 3.2) * math.min(1, b.wide / (far * .0009)),
+      );
+      _sparks.put(_m, _c);
+    }
+    if (_age < 90) {
+      _m
+        ..setIdentity()
+        ..setTranslationRaw(eye.x - _home.x, eye.y - 3, eye.z - _home.z);
+      _c.setValues(0, 0, 0, .002);
+      _sparks.put(_m, _c);
+    }
+    _sparks.end();
+    _flash.begin();
+    if (_heat > .02) {
+      final toEye = eye - _contact, n = toEye.unit;
+      final at = _contact + _away * .05 + n * math.min(.25, toEye.length * .2);
+      for (final (size, bright, a) in [(.13, 24.0, .9), (.50, 3.0, .22)]) {
+        final wide = size * (.6 + .5 * _heat);
+        _along(at, V3.zero, eye, wide, wide);
+        _c.setValues(
+          bright,
+          bright * .62,
+          bright * .26,
+          a * math.min(1, _heat),
+        );
+        _flash.put(_m, _c);
+      }
+    }
+    if (_age < 90) {
+      _m
+        ..setIdentity()
+        ..setTranslationRaw(eye.x - _home.x, eye.y - 3, eye.z - _home.z);
+      _c.setValues(0, 0, 0, .002);
+      _flash.put(_m, _c);
+    }
+    _flash.end();
+    final lit = _contact + _away * .22;
+    _weld.position = vm.Vector3(lit.x - _home.x, lit.y, lit.z - _home.z);
+    _welding.intensity = _heat > .02 ? 3.2 * _heat : 0;
+    _weld.visible = _heat > .02 || _age < 90;
     _foam.begin();
     for (final b in _discs) {
       final t = b.age / b.life,
@@ -446,6 +753,43 @@ class WheelMarks {
       }
     }
     _foam.end();
+  }
+
+  /// Turns a card to the eye with its long side along the flight seen from
+  /// there: [long], or [each] per metre a second plus [least].
+  void _along(
+    V3 at,
+    V3 flight,
+    V3 eye,
+    double long,
+    double wide, [
+    double each = 0,
+    double least = 0,
+  ]) {
+    final n = (eye - at).unit;
+    final r = const V3(0, 1, 0).cross(n).unit, u = n.cross(r);
+    final x = flight.dot(r), y = flight.dot(u);
+    final v = math.sqrt(x * x + y * y), l = long + v * each + least;
+    final c = v < 1e-6 ? 1.0 : x / v, s = v < 1e-6 ? 0.0 : y / v;
+    final a = r * (c * l) + u * (s * l), k = u * c - r * s;
+    _m.setValues(
+      a.x,
+      a.y,
+      a.z,
+      0, //
+      k.x * wide,
+      k.y * wide,
+      k.z * wide,
+      0,
+      n.x,
+      n.y,
+      n.z,
+      0,
+      at.x - _home.x,
+      at.y,
+      at.z - _home.z,
+      1,
+    );
   }
 
   static MeshGeometry _flat() => MeshGeometry.fromArrays(
@@ -492,30 +836,43 @@ class WheelMarks {
     return round * round * (.55 + .75 * _noise(u * 5 + 3, v * 5));
   });
 
-  /// A handful of drops of many sizes, thrown together.
+  /// Bright along the middle, soft at the edges and ends.
+  static Texture2D _sparkPicture() => _paint(64, 16, (u, v) {
+    final across = 1 - (v * 2 - 1).abs(), along = 1 - (u * 2 - 1).abs();
+    return across * across * math.sqrt(along);
+  });
+
+  /// Light in the air around the contact.
+  static Texture2D _flashPicture() => _paint(64, 64, (u, v) {
+    final x = u * 2 - 1, y = v * 2 - 1;
+    final near = math.max(0.0, 1 - math.sqrt(x * x + y * y));
+    return near * near * near;
+  });
+
+  /// Fine drops and threads of water, thrown together to the right.
   static Texture2D _dropPicture() {
     final random = math.Random(11);
     final drops = [
-      for (var i = 0; i < 46; i++)
+      for (var i = 0; i < 96; i++)
         () {
           final a = random.nextDouble() * 2 * math.pi;
           final r = math.sqrt(random.nextDouble()) * .40;
           return (
             .5 + r * math.cos(a),
             .5 + r * math.sin(a),
-            .012 + .05 * math.pow(random.nextDouble(), 3),
+            .007 + .022 * math.pow(random.nextDouble(), 3),
           );
         }(),
     ];
     return _paint(128, 128, (u, v) {
       var a = 0.0;
       for (final (x, y, r) in drops) {
-        final d = math.sqrt((u - x) * (u - x) + (v - y) * (v - y));
-        a = math.max(a, 1 - _smooth(r * .45, r, d));
+        final along = (u - x) * .42, d = along * along + (v - y) * (v - y);
+        if (d < r * r) a = math.max(a, 1 - _smooth(r * .3, r, math.sqrt(d)));
       }
       final x = u * 2 - 1, y = v * 2 - 1;
       final mist = math.max(0.0, 1 - (x * x + y * y) * 1.25);
-      return math.max(a, mist * mist * .34 * _noise(u * 7, v * 7 + 5));
+      return math.max(a * .85, mist * mist * .52 * _noise(u * 7, v * 9 + 5));
     });
   }
 
@@ -567,6 +924,31 @@ class _Bit {
   /// Whether it looks like drops rather than a cloud.
   final bool drops;
   final int color;
+  double age = 0;
+}
+
+/// The road where sparks were thrown, as a plane.
+class _Floor {
+  const _Floor(this.x, this.y, this.z, this.normal);
+  final double x, y, z;
+  final V3 normal;
+  double under(V3 p) =>
+      y - (normal.x * (p.x - x) + normal.z * (p.z - z)) / normal.y;
+}
+
+class _Spark {
+  _Spark(
+    this.at,
+    this.velocity,
+    this.floor, {
+    required this.life,
+    required this.wide,
+    required this.bright,
+    required this.slow,
+  });
+  V3 at, velocity;
+  final _Floor floor;
+  final double life, wide, bright, slow;
   double age = 0;
 }
 

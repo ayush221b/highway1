@@ -112,6 +112,27 @@ void main() {
       expect(hits, 0);
     }, skip: have ? null : 'needs route_data/');
   }
+
+  test('nobody drives round the yard on the cliff at the tunnel', () {
+    final road = scene.roads.first, p = road.at(32700).position;
+    scene.load(((p.x / 1024).floor(), (p.z / 1024).floor()));
+    final clearance = scene.clearance;
+    final cross = CrossTraffic(maxCars: 18, seed: 1)
+      ..highwayClear = ((p, r) =>
+          clearance.canStand(Footprint(p, r, 1.2), highwayOnly: true))
+      ..rebuild(scene.graphs.values);
+    for (var i = 0; i < 600; i++) {
+      cross.update(
+        .05,
+        CarState()..position = p + const V3(0, 400, 0),
+        i * .05,
+        SignalController(),
+        (x, z) => scene.surface.sample(x, z, scene.ground.height(x, z) ?? 0),
+        focus: p,
+      );
+      expect(cross.cars.where((c) => xzDist(c.position, p) < 120), isEmpty);
+    }
+  }, skip: have ? null : 'needs route_data/');
 }
 
 void _put(TrafficCar car, RoadLine road, double s, bool south) {

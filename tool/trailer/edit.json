@@ -1,0 +1,235 @@
+{
+ "bpm": 140,
+ "beats": 136,
+ "shots": [
+  {
+   "b": 0,
+   "clip": "wake",
+   "in": 0.36,
+   "rise": 0.5,
+   "fall": 0.35
+  },
+  {
+   "b": 7,
+   "clip": "gate",
+   "in": 0.2,
+   "rise": 0.6,
+   "fall": 0.35
+  },
+  {
+   "b": 16,
+   "clip": "bixby",
+   "in": 0.7,
+   "rise": 0.4,
+   "fall": 0.25
+  },
+  {
+   "b": 24,
+   "clip": "black"
+  },
+  {
+   "b": 28,
+   "clip": "wheel",
+   "in": 0.55
+  },
+  {
+   "b": 30,
+   "clip": "face",
+   "in": 0.3
+  },
+  {
+   "b": 32,
+   "clip": "dash",
+   "in": 0.5
+  },
+  {
+   "b": 33.5,
+   "clip": "cables",
+   "in": 0.3
+  },
+  {
+   "b": 35,
+   "clip": "pass",
+   "hitlens": 2.68
+  },
+  {
+   "b": 40,
+   "clip": "drift",
+   "in": 0.3
+  },
+  {
+   "b": 44,
+   "clip": "cliff",
+   "in": 0.04
+  },
+  {
+   "b": 48,
+   "clip": "smoke",
+   "in": 0.2
+  },
+  {
+   "b": 50,
+   "clip": "flare",
+   "in": 0.5
+  },
+  {
+   "b": 52,
+   "clip": "heli",
+   "in": 0.2
+  },
+  {
+   "b": 56,
+   "clip": "burst",
+   "in": 0.05
+  },
+  {
+   "b": 60,
+   "clip": "woods",
+   "in": 0.3
+  },
+  {
+   "b": 62,
+   "clip": "north",
+   "in": 0.2
+  },
+  {
+   "b": 64,
+   "clip": "storm",
+   "in": 0.3
+  },
+  {
+   "b": 66,
+   "clip": "tower",
+   "in": 0.3
+  },
+  {
+   "b": 68,
+   "clip": "slam",
+   "in": 0.27
+  },
+  {
+   "b": 69,
+   "clip": "scrape",
+   "in": 0.04
+  },
+  {
+   "b": 72,
+   "clip": "shelf",
+   "in": 0.2,
+   "rise": 0.12
+  },
+  {
+   "b": 78.5,
+   "clip": "leap",
+   "hitlens": 4.25
+  },
+  {
+   "b": 88,
+   "clip": "surf",
+   "in": 0.5
+  },
+  {
+   "b": 92,
+   "clip": "surf2",
+   "in": 0.4
+  },
+  {
+   "b": 94,
+   "clip": "glitter",
+   "in": 0.3
+  },
+  {
+   "b": 96,
+   "clip": "span",
+   "in": 0.2
+  },
+  {
+   "b": 100,
+   "clip": "above",
+   "in": 0.3
+  },
+  {
+   "b": 102,
+   "clip": "flank",
+   "in": 0.3
+  },
+  {
+   "b": 104,
+   "clip": "drift",
+   "in": 2.15
+  },
+  {
+   "b": 106,
+   "clip": "valley",
+   "in": 0.3
+  },
+  {
+   "b": 108,
+   "clip": "scrape",
+   "in": 1.72
+  },
+  {
+   "b": 109.5,
+   "clip": "wheel",
+   "in": 0.1
+  },
+  {
+   "b": 111,
+   "clip": "slam",
+   "in": 1.0
+  },
+  {
+   "b": 112,
+   "clip": "dusk",
+   "in": 0.05
+  },
+  {
+   "b": 129,
+   "clip": "black"
+  }
+ ],
+ "dim": [
+  {
+   "b": 120,
+   "to": 0.52,
+   "over": 0.1
+  },
+  {
+   "b": 124,
+   "to": 1,
+   "over": 1.8
+  }
+ ],
+ "words": [
+  {
+   "b": 8.2,
+   "to": 15.2,
+   "card": "gate"
+  },
+  {
+   "b": 17,
+   "to": 23.4,
+   "card": "bixby"
+  },
+  {
+   "b": 24,
+   "to": 28,
+   "card": "miles"
+  },
+  {
+   "b": 120,
+   "to": 135.6,
+   "card": "title"
+  },
+  {
+   "b": 124.5,
+   "to": 135.6,
+   "card": "play"
+  },
+  {
+   "b": 126,
+   "to": 135.6,
+   "card": "link"
+  }
+ ]
+}

@@ -57,3 +57,4 @@ node_modules
 /build-game.log
 /tool/package.json
 /tool/package-lock.json
+tool/site/trailer.mp4

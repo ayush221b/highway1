@@ -365,6 +365,12 @@ class StreetSystem {
     for (var i = 0; i < graph.parkedCars.length; i++) {
       final slot = graph.parkedCars[i];
       final hit = graph.surfaceAt(slot.position.x, slot.position.z);
+      // A bank, not a space: nobody parks on more than a quarter, or leaning
+      // over sideways.
+      if (hit != null) {
+        final h = slot.heading, side = V3(math.cos(h), 0, math.sin(h));
+        if (hit.normal.y < .97 || hit.normal.dot(side).abs() > .11) continue;
+      }
       final y = hit?.height ?? elev.asphaltY(slot.position.x, slot.position.z);
       final block = parkedBlock(slot, y, clearance);
       if (block == null) continue;

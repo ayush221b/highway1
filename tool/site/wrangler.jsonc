@@ -1,0 +1,11 @@
+{
+  // Files, which Cloudflare serves free, with no storage bill. video.js runs only when somebody plays the trailer.
+  "name": "highway1",
+  "compatibility_date": "2026-01-01",
+  "preview_urls": false,
+  "workers_dev": false,
+  // No slash before the star, so the address also works without its last slash.
+  "routes": [{ "pattern": "ayushshekhar.com/play/highway1*", "zone_name": "ayushshekhar.com" }],
+  "main": "video.js",
+  "assets": { "directory": "../../build/site", "binding": "ASSETS", "run_worker_first": ["/play/highway1/trailer.mp4"] }
+}

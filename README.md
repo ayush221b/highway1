@@ -2,6 +2,8 @@
 
 Drive the real California Highway 1, from the Golden Gate Bridge to Hearst Castle, in a browser. 213 miles of the actual road, built from survey elevation, aerial photos and OpenStreetMap, with a car that behaves like one.
 
+**[Play it in your browser](https://ayushshekhar.com/play/highway1/)** on a computer, [watch the trailer](https://ayushshekhar.com/play/highway1/trailer.mp4), or [read how it was made](https://ayushshekhar.com/blog/driving-highway-1-in-flutter/).
+
 Built by **Ayush Shekhar**.
 
 It is written entirely in **Flutter**, drawn with [Flutter Scene](https://pub.dev/packages/flutter_scene), and runs in Chrome as WebAssembly.
@@ -14,7 +16,7 @@ It is written entirely in **Flutter**, drawn with [Flutter Scene](https://pub.de
 | ![Driving through the waves at Monterey State Beach](docs/pictures/beach.jpg) | ![Redwoods in Big Sur](docs/pictures/redwoods.jpg) |
 | ![Story mode, with its ten chapters](docs/pictures/story.jpg) | ![The map, on the way out of San Francisco](docs/pictures/map.jpg) |
 
-## Play
+## Run it yourself
 
 You need [Flutter](https://docs.flutter.dev/get-started/install) 3.47 or newer, Python 3 and Chrome, on a Mac or Linux.
 
@@ -51,7 +53,7 @@ To play on a phone or tablet on the same Wi-Fi, run `./phone.sh` and open the ad
 - **A map that knows the way.** 75 places along the route with pictures. Pick one and the game guides you there, and shows how far you have come.
 - **Saved trips.** Three of them, saved as you drive. Export one to a file to keep it or move it to another computer.
 - **Story mode.** Mrs Hudson's car has to get to Hearst Castle. Ten short chapters, each with one simple aim, and a few words from her before every one.
-- **A real car.** Tyres, suspension, weight, gears and nine kinds of ground, simulated 240 times a second. Help with steering for people on a keyboard, which you can switch off.
+- **A real car.** Tyres, suspension, weight, gears and nine kinds of ground, simulated 240 times a second. Slide it and the tyres smoke and mark the road; lean on a wall and it throws sparks. Help with steering for people on a keyboard, which you can switch off.
 - **Ten beaches.** Follow a brown sign down to the sand at Pacifica, Pescadero, Monterey and seven more. Tyre tracks last until a wave takes them. Wade in too far and the engine coughs, then the sea takes the car.
 - **Damage.** Dents where you hit things, scratched paint, broken lamps, and a car that drives worse until you repair it. Hit something hard enough and it is wrecked.
 - **A day and its weather.** Sunrise to starlight, marine fog, high cloud and rain.
@@ -90,7 +92,7 @@ To rebuild the road data from the public sources yourself, see [tool/route/READM
 
 ## Privacy
 
-The game keeps your progress, settings and a small log in your own browser. It sends nothing anywhere.
+The game keeps your progress, settings and a small log in your own browser. It sends nothing anywhere. The page on ayushshekhar.com counts its visits, without cookies; a copy you run yourself counts nothing.
 
 ## Licence and credits
 

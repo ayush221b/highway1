@@ -1,0 +1,139 @@
+{
+ "chunks": [
+  {
+   "text": "[Intro]\n{one deep piano note, long reverb, distant low brass swell}",
+   "duration_ms": 10286,
+   "positive_styles": [
+    "cinematic trailer music for a premium racing game",
+    "instrumental only",
+    "140 BPM",
+    "D minor",
+    "hybrid orchestra and modern electronic",
+    "top-tier Hollywood trailer production",
+    "wide, deep, expensive mix",
+    "sparse and suspenseful, lots of space",
+    "single deep piano notes and a low analog pulse"
+   ],
+   "negative_styles": [
+    "vocals",
+    "lyrics",
+    "cheap synth presets",
+    "video game chiptune",
+    "lo-fi",
+    "cheesy",
+    "drums",
+    "busy"
+   ],
+   "context_adherence": "high"
+  },
+  {
+   "text": "[Build]\n{ticking muted strings, engine-like bass swells, snare roll, then sudden silence for the last beat}",
+   "duration_ms": 6857,
+   "positive_styles": [
+    "tension builds fast",
+    "staccato string ostinato",
+    "pulsing analog bass getting louder",
+    "taiko accents",
+    "rising riser",
+    "everything stops dead just before the drop"
+   ],
+   "negative_styles": [
+    "vocals",
+    "lyrics",
+    "cheap synth presets",
+    "video game chiptune",
+    "lo-fi",
+    "cheesy",
+    "full drop",
+    "resolution"
+   ],
+   "context_adherence": "high"
+  },
+  {
+   "text": "[Drop]\n{huge drop, full drums}",
+   "duration_ms": 13714,
+   "positive_styles": [
+    "explosive drop",
+    "massive punchy drums at 140 BPM",
+    "distorted aggressive bass",
+    "heroic low brass",
+    "driving string ostinato",
+    "relentless, fast, thrilling"
+   ],
+   "negative_styles": [
+    "vocals",
+    "lyrics",
+    "cheap synth presets",
+    "video game chiptune",
+    "lo-fi",
+    "cheesy",
+    "quiet",
+    "sparse"
+   ],
+   "context_adherence": "high"
+  },
+  {
+   "text": "[Break]\n{everything stops; one held airy string note over a sub heartbeat}",
+   "duration_ms": 6857,
+   "positive_styles": [
+    "sudden breakdown",
+    "weightless and quiet",
+    "one held high string note",
+    "deep sub heartbeat",
+    "reverse swell at the very end"
+   ],
+   "negative_styles": [
+    "vocals",
+    "lyrics",
+    "cheap synth presets",
+    "video game chiptune",
+    "lo-fi",
+    "cheesy",
+    "drums",
+    "full orchestra"
+   ],
+   "context_adherence": "high"
+  },
+  {
+   "text": "[Finale]\n{biggest moment}",
+   "duration_ms": 13714,
+   "positive_styles": [
+    "the biggest and most triumphant moment",
+    "soaring heroic theme in brass and strings",
+    "full drums and distorted bass",
+    "epic and emotional"
+   ],
+   "negative_styles": [
+    "vocals",
+    "lyrics",
+    "cheap synth presets",
+    "video game chiptune",
+    "lo-fi",
+    "cheesy",
+    "fade out",
+    "quiet"
+   ],
+   "context_adherence": "high"
+  },
+  {
+   "text": "[Ending]\n{one enormous final hit, then a long natural reverb tail and a last soft piano note}",
+   "duration_ms": 6857,
+   "positive_styles": [
+    "one enormous final hit on the first beat",
+    "long natural reverb tail",
+    "last soft piano note"
+   ],
+   "negative_styles": [
+    "vocals",
+    "lyrics",
+    "cheap synth presets",
+    "video game chiptune",
+    "lo-fi",
+    "cheesy",
+    "drums continuing",
+    "new melody"
+   ],
+   "context_adherence": "high"
+  }
+ ]
+}

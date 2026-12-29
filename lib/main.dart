@@ -137,7 +137,9 @@ class _GamePageState extends State<GamePage> {
     try {
       final game = await Game.load(
         _scene,
-        base: _ask['route'] ?? 'route/',
+        base:
+            _ask['route'] ??
+            const String.fromEnvironment('ROAD', defaultValue: 'route/'),
         log: _log,
         progress: (v) {
           if (_loading) _ui.loading(v);
@@ -372,6 +374,10 @@ class _GamePageState extends State<GamePage> {
 
   void _tick(Duration at, double dt) {
     final g = _game!;
+    if (g.stage != null && globalContext['filming'].isA<JSBoolean>()) {
+      // A film needs every drawing, however long the graphics card takes.
+      _scene.maxGpuFramesInFlight = 0;
+    }
     // Use the frame's own vsync timestamp rather than wall-clock callback time
     // so camera motion and followMusic never see browser scheduling jitter.
     final gap = _at == Duration.zero ? dt : (at - _at).inMicroseconds / 1e6;
@@ -381,11 +387,12 @@ class _GamePageState extends State<GamePage> {
       _quality = _ui.settings.quality;
       if (_pace.limit != null) setState(() {});
       _pace.reset();
-    } else if (_pace.frame(
-      gap,
-      auto: _quality == PictureQuality.auto,
-      held: _scene.pacedFrameCount - _held,
-    )) {
+    } else if (g.stage == null &&
+        _pace.frame(
+          gap,
+          auto: _quality == PictureQuality.auto,
+          held: _scene.pacedFrameCount - _held,
+        )) {
       setState(() {});
       if (_pace.limit != null) {
         _log.event('frame_rate', {
@@ -408,6 +415,9 @@ class _GamePageState extends State<GamePage> {
           '{"s":${g.s.round()},"bare":$_bare,"roadless":$_roadless,"pending":${g.world.pending},"tiles":${g.world.tileCount},"patches":${g.world.patches.count}}'
               .toJS;
     }
+    // For tool/trailer, which waits for the place to be complete.
+    globalContext['stageReady'] =
+        (g.phase == Phase.driving && g.world.pending == 0 && !g.covered).toJS;
     if (_ui.screen == UiScreen.opening) {
       // For tool/film_test.mjs, which checks that every frame moves evenly.
       globalContext['filmFrame'] = [

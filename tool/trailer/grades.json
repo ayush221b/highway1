@@ -1,0 +1,106 @@
+{
+ "gate": {
+  "expose": 0.35,
+  "warm": 0.05
+ },
+ "wake": {
+  "expose": 0.0
+ },
+ "bixby": {
+  "expose": 0.15
+ },
+ "wheel": {
+  "expose": 0.15
+ },
+ "face": {
+  "expose": 0.12
+ },
+ "dash": {
+  "expose": 0.15
+ },
+ "cables": {
+  "expose": 0.15,
+  "warm": 0.35
+ },
+ "pass": {
+  "expose": 0.15
+ },
+ "drift": {
+  "expose": 0.22,
+  "warm": 0.25
+ },
+ "cliff": {
+  "expose": -0.05
+ },
+ "smoke": {
+  "expose": 0.15,
+  "warm": 0.45
+ },
+ "flare": {
+  "expose": 0.15,
+  "warm": 0.1
+ },
+ "heli": {
+  "expose": 0.12
+ },
+ "burst": {
+  "expose": 0.12,
+  "warm": 0.35
+ },
+ "woods": {
+  "expose": 0.1,
+  "warm": 0.1
+ },
+ "north": {
+  "expose": 0.15,
+  "warm": 0.2
+ },
+ "storm": {
+  "expose": 0.3
+ },
+ "shelf": {
+  "expose": 0.3
+ },
+ "leap": {
+  "expose": 0.18,
+  "warm": 0.35
+ },
+ "surf": {
+  "expose": 0.12
+ },
+ "surf2": {
+  "expose": 0.12,
+  "warm": 0.1
+ },
+ "glitter": {
+  "expose": 0.1
+ },
+ "span": {
+  "expose": 0.0,
+  "warm": 0.1
+ },
+ "above": {
+  "expose": 0.3
+ },
+ "tower": {
+  "expose": 0.15,
+  "warm": 0.2
+ },
+ "valley": {
+  "expose": 0.15
+ },
+ "dusk": {
+  "expose": 0.3
+ },
+ "flank": {
+  "expose": 0.02
+ },
+ "slam": {
+  "expose": 0.35,
+  "warm": 0.1
+ },
+ "scrape": {
+  "expose": 0.2,
+  "warm": 0.05
+ }
+}

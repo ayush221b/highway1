@@ -211,6 +211,10 @@ class Collisions {
     blows.add(Blow(home(at - c.position), home(push).unit, speed, into));
   }
 
+  /// Where bodywork scrapes along a wall this frame: the place, the way out of
+  /// the wall, and what it is.
+  final rubs = <(V3, V3, Solid)>[];
+
   /// What was hit hardest this frame, and how fast the car was going before.
   Solid? hit;
   double speedBefore = 0;
@@ -244,6 +248,7 @@ class Collisions {
   void step(Car car, double s, double dt, DriveInput input) {
     touched.clear();
     blows.clear();
+    rubs.clear();
     hit = null;
     _hardest = 0;
     final state = car.state;
@@ -324,6 +329,7 @@ class Collisions {
         if (depth <= 0 || depth > 1.6) continue;
         final closing = -state.velocity.dot(normal);
         _struck(w.kind, closing);
+        if (rubs.length < 12) rubs.add((at + normal * depth, normal, w.kind));
         // A rubbing sill distributes pressure along the wall. A succession
         // of corner impulses would steer the car away at every new joint.
         final sliding =

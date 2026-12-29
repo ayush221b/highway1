@@ -10,17 +10,53 @@
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
   <link rel="icon" type="image/png" href="favicon.png">
   <title>Highway 1</title>
+  <link rel="canonical" href="https://ayushshekhar.com/play/highway1/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ayushshekhar.com/play/highway1/">
+  <meta property="og:title" content="Highway 1">
+  <meta property="og:description" content="Drive California Highway 1 from San Francisco to Hearst Castle, on the real road, in your browser.">
+  <meta property="og:image" content="https://ayushshekhar.com/play/highway1/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A red sports car on Bixby Creek Bridge in evening light, the Pacific below.">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="author" content="Ayush Shekhar">
   <link rel="manifest" href="manifest.json">
   <style>
     html, body { margin: 0; height: 100%; background: #16262B; overflow: hidden; overscroll-behavior: none; touch-action: none; }
-    #first { position: fixed; inset: 0; display: grid; place-content: center; color: #fff; font: 600 17px/1.4 system-ui, sans-serif; }
+    #first { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; color: #fff; font: 600 17px/1.4 system-ui, sans-serif; }
+    #first small { font-weight: 400; font-size: 15px; color: #B9C7CB; }
+    #phone { position: fixed; inset: 0; overflow: auto; touch-action: auto; background: #16262B; color: #fff; font: 17px/1.5 system-ui, sans-serif; }
+    #phone video { display: block; width: 100%; aspect-ratio: 16/9; background: #0D181B; }
+    #phone div { max-width: 34rem; margin: 0 auto; padding: 24px 20px 40px; }
+    #phone h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
+    #phone p { margin: 0 0 16px; }
+    #phone a { color: #F2C14E; }
+    #phone button { font: inherit; color: #fff; background: none; border: 1px solid #6E8288; border-radius: 6px; padding: 12px 16px; }
   </style>
 </head>
 <body>
-  <div id="first">Loading Highway 1</div>
+  <div id="first"><span>Loading Highway 1<br><small id="much"></small></span></div>
   <noscript>Highway 1 needs JavaScript. Turn it on for this page, then reload.</noscript>
-  <script>addEventListener('flutter-first-frame', () => document.getElementById('first').remove());</script>
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- packs -->
+  <script>
+    addEventListener('flutter-first-frame', () => document.getElementById('first').remove());
+    const start = () => {
+      globalThis.loadStart?.((part, mb) => { const line = document.getElementById('much'); if (line) line.textContent = `${Math.floor(part * 100)}% of ${mb} MB`; });
+      const s = document.createElement('script'); s.src = 'flutter_bootstrap.js'; document.body.append(s);
+    };
+    // On the website a phone gets the trailer first: the game is a big download and does not run well there yet.
+    const phone = location.pathname.startsWith('/play/') && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 700;
+    if (!phone) start(); else {
+      const page = document.createElement('main'); page.id = 'phone';
+      page.innerHTML = `<video src="trailer.mp4" poster="share.jpg" controls playsinline preload="metadata"></video><div>
+        <h1>Highway 1 needs a computer</h1>
+        <p>It’s 213 miles of the real California coast road, and most phones can’t keep up with it yet. Open this page in Chrome on a computer to drive it.</p>
+        <p><a href="/blog/driving-highway-1-in-flutter/">How I built it</a></p>
+        <button type="button">Try it on this phone anyway</button></div>`;
+      page.querySelector('button').onclick = () => { page.remove(); start(); };
+      document.body.append(page);
+    }
+  </script>
 </body>
 </html>

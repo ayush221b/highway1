@@ -36,6 +36,8 @@ import 'input.dart';
 import 'journey.dart';
 import 'oncoming.dart';
 import 'opening.dart';
+import 'stage.dart';
+import 'stage_sign.dart';
 import 'starting.dart';
 
 enum Phase { loading, opening, menu, driving, paused, photo, travelling }
@@ -117,6 +119,12 @@ class Game {
 
   /// Tests: a camera nailed to one place: from, to, and degrees.
   (V3, V3, double)? testCamera;
+
+  /// The script that films the trailer, if there is one.
+  final stage = Stage.find();
+  Map<String, double> _cue = const {};
+  Map<String, double>? _lens;
+  StageSign? _stageSign;
   V3 _photoEye = V3.zero;
 
   final _bridgesOf = <RoadLine, RoadFeatures>{};
@@ -340,6 +348,8 @@ class Game {
       ..surface = world.surface;
     g.trafficView = await TrafficView.load();
     g.door = await SecretDoor.load();
+    g._stageSign = await g.stage?.sign();
+    if (g._stageSign case final sign?) scene.add(sign.node);
     scene
       ..add(g.streets.root)
       ..add(g.carView.node)
@@ -1043,6 +1053,28 @@ class Game {
         final at = p.position + p.right * Autopilot.laneCentre(p);
         car.reset(V3(at.x, at.y + .5, at.z), p.heading, speed: 25);
       }
+      if (stage case final stage?) {
+        final cue = _cue = stage.drive(state, time, dt, s);
+        if (cue case {
+          'x': final x,
+          'z': final z,
+          'heading': final heading,
+          'speed': final speed,
+        }) {
+          final y = cue['y'] ?? world.height(x, z) ?? state.position.y;
+          s = world.south.project(x, z);
+          world.surface.lost();
+          car.reset(V3(x, y, z), heading, speed: speed);
+          marks.clear();
+        }
+        car.push(
+          forward: cue['push'] ?? 0,
+          up: cue['lift'] ?? 0,
+          right: cue['slide'] ?? 0,
+          turn: cue['yaw'] ?? 0,
+        );
+        car.stabilityControl = false;
+      }
       final auto =
           phase == Phase.menu ||
           phase == Phase.opening ||
@@ -1050,7 +1082,14 @@ class Game {
           _drivingOff;
       car.automatic = auto || ui.settings.automatic;
       final asked = controls.read();
-      final input = auto
+      final input = stage != null
+          ? DriveInput(
+              steer: _cue['steer'] ?? 0,
+              throttle: _cue['throttle'] ?? 0,
+              brake: _cue['brake'] ?? 0,
+              handbrake: _cue['handbrake'] ?? 0,
+            )
+          : auto
           ? _autoInput(dt, state)
           : assist.update(
               dt,
@@ -1090,7 +1129,7 @@ class Game {
           log.event(sigEvent, {'s': s.round(), 'mph': _mph(state.speed)});
         }
       }
-      if (phase == Phase.driving) _rules(dt);
+      if (phase == Phase.driving && stage == null) _rules(dt);
       if (phase == Phase.menu && s > world.south.length - 70) _put(_opening);
       if (phase != Phase.opening &&
           journey.leg == null &&
@@ -1100,6 +1139,19 @@ class Game {
     }
     _cost('drive');
     _buttons();
+    if (stage case final stage?) {
+      final c = _lens = stage.look(car.drawn, time, dt, s);
+      if (c != null) {
+        conditions
+          ..hour = c['hour'] ?? conditions.hour
+          ..wetness = c['wet'] ?? 0
+          ..weather = Weather.values[(c['weather'] ?? 0).round()];
+        if ((c['settle'] ?? 0) > 0) sky.settle(conditions);
+        for (final t in [traffic, oncoming.traffic]) {
+          t.density = c['traffic'] ?? 0;
+        }
+      }
+    }
     _look(dt);
     _cost('look');
     roadside.parts.follow(camera.eye, world.work, prepare: world.prepare);
@@ -1169,7 +1221,7 @@ class Game {
       car.drawn,
       o,
       night: _night,
-      headlamps: phase == Phase.opening ? _filmHeadlamps : null,
+      headlamps: phase == Phase.opening ? _filmHeadlamps : _lens?['lamps'],
       damage:
           phase == Phase.menu ||
               phase == Phase.opening ||
@@ -1180,6 +1232,7 @@ class Game {
       eye: camera.eye,
       inside:
           (camera.view == View.inside && phase == Phase.driving) ||
+          (_lens?['inside'] ?? 0) > 0 ||
           (phase == Phase.opening && _filmInside),
     );
     marks.update(
@@ -1191,11 +1244,14 @@ class Game {
       night: _night,
       water: world,
       ground: world.surface,
+      wetness: sky.wetness,
+      rubs: collisions.rubs,
     );
     if (door.settle(world.south, world.height, streets.clearance)) {
       collisions.buildings.add(door, door.solid);
     }
     door.place(o, _night);
+    _stageSign?.place(o, _lens?['sign'] ?? 0);
     trafficView.update(
       [...traffic.cars, ...oncoming.cars, ...streets.extraTrafficCars],
       o,
@@ -1565,6 +1621,15 @@ class Game {
         ..up = const V3(0, 1, 0)
         ..fov = shot.fov;
       sky.lens(shot.focus, shot.stop, 1, exposure: shot.exposure);
+      return;
+    }
+    if (_lens case final c?) {
+      camera
+        ..eye = V3(c['ex']!, c['ey']!, c['ez']!)
+        ..target = V3(c['tx']!, c['ty']!, c['tz']!)
+        ..up = V3(c['ux'] ?? 0, c['uy'] ?? 1, c['uz'] ?? 0)
+        ..fov = c['fov'] ?? 50;
+      sky.lens(c['focus'] ?? 0, c['stop'] ?? 0, 1, exposure: c['light'] ?? 0);
       return;
     }
     if (testCamera case (final eye, final target, final fov)?) {

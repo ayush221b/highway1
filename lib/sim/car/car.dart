@@ -187,6 +187,24 @@ class Car {
     _publish();
   }
 
+  /// A stunt driver's push: metres a second forward, up and to the right, and
+  /// radians a second of turning to the right. For filming only.
+  void push({
+    double forward = 0,
+    double up = 0,
+    double right = 0,
+    double turn = 0,
+  }) {
+    final b = _body;
+    b.velocity.set(
+      b.velocity.x - b.back.x * forward + b.right.x * right,
+      b.velocity.y - b.back.y * forward + b.right.y * right + up,
+      b.velocity.z - b.back.z * forward + b.right.z * right,
+    );
+    b.rates.y -= turn;
+    _publish();
+  }
+
   /// Clip something light that gives way, such as a plastic marker post.
   void brush(double knock) {
     if (_body.velocity.length < 2) return;

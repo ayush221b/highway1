@@ -38,7 +38,7 @@ The car is drawn a fraction of a tick ahead of the simulation (`Car.drawn`). Wit
 
 ## Water
 
-`lib/core/sea.dart` repeats the waves of the water shader in Dart. `lib/sim/car/water.dart` stands eight columns of bodywork in them: each is lifted, dragged and slowly filled. Nothing tells the car to float or sink; it follows from the water that gets in. `lib/world/cars/wheel_marks.dart` draws tracks, dust, spray and foam as four sets of instanced cards.
+`lib/core/sea.dart` repeats the waves of the water shader in Dart. `lib/sim/car/water.dart` stands eight columns of bodywork in them: each is lifted, dragged and slowly filled. Nothing tells the car to float or sink; it follows from the water that gets in. `lib/world/cars/wheel_marks.dart` draws tracks, dust, tyre smoke, spray, sparks and foam as a few sets of instanced cards.
 
 ## Hitting things
 

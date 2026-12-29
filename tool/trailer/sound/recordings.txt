@@ -1,0 +1,40 @@
+# The recordings score.txt asks for, from the free Sonniss GDC game audio bundles (https://sonniss.com/gameaudiogdc).
+# Their licence allows use in films and games without credit, not passing the files on, so they are not here.
+458_away.flac	Pole Position - Ferrari 458 2013/ferrari_458_t5_ext_fast_away_by_XY_RSM191.flac
+458_shift.flac	Pole Position - Ferrari 458 2013/Ferrari 458 Straight Pipes - t4 - EXT - GEARSHIFTS - By - ORTF - MKH8040.flac
+488_fast.flac	Pole Position - Ferrari 488 2016/ferrari_488_t5_ext_fast_up_reverse_away_twice_by_twice_CSS5.flac
+avent_ramps.flac	Pole Position - Lamborghini Aventador 2014/lamborghini_aventador_t14_onbrd_start_drive_ramps_stop_off_exhaust_right_DPA4062.flac
+bigwave.flac	AMBIENCE Huge Waves 2m Away From Impact Point 1.flac
+boom36.flac	Sonniss.com - GDC 2019 - Game Audio Bundle/Federico Soler Fernández - Effective Trailer Booms/Boom 036.flac
+boom40.flac	Sonniss.com - GDC 2019 - Game Audio Bundle/Federico Soler Fernández - Effective Trailer Booms/Boom 040.flac
+boom5.flac	Sonniss.com - GDC 2019 - Game Audio Bundle/Federico Soler Fernández - Effective Trailer Booms/Boom 005.flac
+boom91.flac	Sonniss.com - GDC 2019 - Game Audio Bundle/Federico Soler Fernández - Effective Trailer Booms/Boom 091.flac
+burnout.flac	Sonniss.com - GDC 2017 - Game Audio Bundle/Eiravaein Sound - BigBlock/BigBlock,Corvette,1967,driving,burnout,forward,squeal,6ftheight,ORTF.flac
+cavern.flac	Sonniss.com - GDC 2019 - Game Audio Bundle/344 Audio - Low Frequency Elements/Trailer Hit Cavernous 10 Filtered, Low End.flac
+cup_by.flac	Pole Position - Porsche 997 Cup 2012/Porsche, 997, Cup, t3, Ext, Fast, By, MKH8060.flac
+dist07.flac	Sonniss.com - GDC 2023 - Game Audio Bundle/344 Audio - Intense Trailer Elements/DSGNBoom_Distorted Hit 07_344 Audio_Intense Trailer Elements.flac
+dive.flac	Splash_Dive_Fienup_002.flac
+geo2.flac	Sonniss.com - GDC 2023 - Game Audio Bundle/344 Audio - Geophonic Design Vol. 2/DSGNBoom_Cinematic Hit 2_344 Audio_Geophonic Design Vol 2.flac
+grind13.flac	Sonniss.com - GDC 2018 - Game Audio Bundle/Bluezone Corporation - Metal Sound Effects/Bluezone_BC0231_metal_grinding_013.flac
+grind9.flac	Sonniss.com - GDC 2017 - Game Audio Bundle/Alexander Kopeikin - Black Metal/dry hard metal grind 09.flac
+hell.flac	Sonniss.com - GDC 2018 - Game Audio Bundle/Wakerone - Trailer Pack/3 Fast Hit Trailer - Dry.flac
+hit214.flac	Sonniss.com - GDC 2016- Game Audio Bundle/SoundBits -  Cinematic Hits & Transitions 2/CHT2_Cinematic_Hit_214.flac
+hit96.flac	Sonniss.com - GDC 2016- Game Audio Bundle/SoundBits -  Cinematic Hits & Transitions 2/CHT2_Cinematic_Hit_096.flac
+lfa_pass1.flac	Soundholder - Lexus LFA 4.8 V10/Lexus LFA 03 - EXT - passby fast high rpm stereo XY.flac
+mcl_fast.flac	Pole Position - McLaren 570S 2016/McLaren_570S_t10_Onbrd_Fast_Various_Exhaust_Right_DPA4062.flac
+paranoia.flac	Sonniss.com - GDC 2018 - Game Audio Bundle/Phil Michalski - PARANOIA/PM_PARANOIA_RISER_17.flac
+rain.flac	Rain_Heavy_Fienup_005.flac
+rise2.flac	Sonniss.com - GDC 2017 - Game Audio Bundle/Bluezone Corporation - Titanium - Cinematic Trailer Samples/Bluezone-BC0224-rise-001.flac
+sa101.flac	Sonniss.com - GDC 2019 - Game Audio Bundle/PMSFX - SynthAssault/PM_SA_CINEMATIC_IMPACT_101.flac
+seasplash.flac	Water_Splash_SeaLion_Fienup_001.flac
+skid_wet.flac	Sonniss.com - GDC 2018 - Game Audio Bundle/Pole Position - Skids & Screeches Tarmac/Skids_Tarmac_t3_exterior_skidding_wet_tires_CSS5_handheld.flac
+startidle.flac	lamborghini_huracan_t12_ext_start_idle_blips_off_XY_RSM191.flac
+thunder.flac	Thunder_Boom_Fienup_005.flac
+trans105.flac	Sonniss.com - GDC 2016- Game Audio Bundle/SoundBits -  Cinematic Hits & Transitions 2/CHT2_Cinematic_Transition_105.flac
+trans19.flac	Sonniss.com - GDC 2016- Game Audio Bundle/SoundBits -  Cinematic Hits & Transitions 2/CHT2_Cinematic_Transition_019.flac
+up8.flac	Sonniss.com - GDC 2018 - Game Audio Bundle/Daumantas Ercmonas - Uplifter pack/Effect - uplifter (8).flac
+vette_drift.flac	Sonniss.com - GDC 2016- Game Audio Bundle/Chupapsound -  Corvette C7/corvette turn and drift ext.flac
+wavehit.flac	SFX Large Wave Splash on Rocks 21.flac
+whhit8.flac	Sonniss.com - GDC 2023 - Game Audio Bundle/CB Sound Design - Whoosh And Push/W_a_P_Cinematic_Whoosh_Hit_8.flac
+windrush.flac	wind_harsh_mountain_02_30_loop.flac
+windsea.flac	wind_blustery_08_loop.flac

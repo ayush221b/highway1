@@ -94,6 +94,6 @@ The game keeps your progress, settings and a small log in your own browser. It s
 
 ## Licence and credits
 
-Code: [MIT](LICENSE). Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). Elevation from USGS and aerial photos from USDA and USGS, public domain. Car model by Darmstadt Graphics Group, CC BY 4.0. Everything else is listed in [docs/CREDITS.md](docs/CREDITS.md).
+The code is [MIT](LICENSE). The map data, car model, pictures and fonts have their own terms. Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). Elevation from USGS and aerial photos from USDA and USGS, public domain. Car model by Darmstadt Graphics Group, CC BY 4.0. Everything else is listed in [docs/CREDITS.md](docs/CREDITS.md).
 
 This is a fan project about a road. It is not connected with Caltrans, the State of California or Hearst Castle.

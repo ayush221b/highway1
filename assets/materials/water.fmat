@@ -1,0 +1,145 @@
+material {
+  name: "Water",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: vec4, name: tile, default: [0, 0, 1024, 0] },
+    { type: vec4, name: frame, default: [0, 0, 0, 0] },
+    { type: float, name: wind, default: 1 },
+    { type: sampler2d, name: surf_v, stage: vertex, hint: default_black },
+    { type: float, name: time, default: 0 },
+    { type: sampler2d, name: waves, hint: default_white },
+    { type: sampler2d, name: surf, hint: default_black },
+  ],
+}
+
+vertex {
+  // Whole cycles in the 32768 m floating-origin wrap. Different bearings
+  // and periods keep the long Pacific swell and the cross-sea out of step.
+  // xy = cycles, z = angular speed, w = amplitude in metres.
+  vec3 Swell(highp vec2 p, float t, vec4 s) {
+    highp float a = dot(s.xy * (6.2831853 / 32768.0), p) - s.z * t;
+    vec2 horizontal = -normalize(s.xy) * s.w * 0.65 * sin(a);
+    return vec3(horizontal.x, s.w * cos(a), horizontal.y);
+  }
+  void Vertex(inout VertexInputs vertex) {
+    highp vec2 p = vertex.world_position.xz + material_params.frame.xy;
+    float t = material_params.time;
+    float far = length(vertex.camera_position - vertex.world_position);
+    float shut = material_params.tile.w > 0.5 ? textureLod(surf_v, (vertex.world_position.xz - material_params.tile.xy) / material_params.tile.z, 0.0).b : 0.0;
+    float amount = (1.0 - smoothstep(0.02, 0.42, shut)) * (1.0 - smoothstep(700.0, 2200.0, far)) * material_params.wind;
+    vec3 o = Swell(p, t, vec4(173.0, 109.0, 0.620, 0.86)) +
+             Swell(p, t, vec4(297.0, 72.0, 0.758, 0.46)) +
+             Swell(p, t, vec4(359.0, 393.0, 1.001, 0.23));
+    // The shared patch is flat: y is 1 on top and 0 on the skirt under it.
+    vertex.world_position.y = (step(0.5, vertex.position.y) - 1.0) * 3.0;
+    vertex.world_position += o * amount;
+    // The car floats on these waves too: change lib/core/sea.dart with them.
+    if (material_params.tile.w > 0.5 && material_params.tile.w < 1.5 && shut > 0.02) {
+      const highp float turn = 6.2831853 / 32768.0;
+      float a = dot(vec2(211.0, 97.0) * turn, p) - 0.83 * t;
+      float b = dot(vec2(-143.0, 389.0) * turn, p) - 0.31 * t;
+      float wash = 0.17 * (1.0 + sin(a + 0.5 * sin(a))) * (0.72 + 0.28 * sin(b));
+      float out_ = -28.0 * log(max(shut, 0.0004));
+      float some = smoothstep(2.0, 12.0, out_) * (1.0 - smoothstep(28.0, 62.0, out_));
+      float top = 0.5 + 0.5 * sin(out_ * 0.24 + t * 0.78 + 0.9 * sin(dot(vec2(311.0, 157.0) * turn, p)));
+      // Lifted a little over land: the pixels below find the true edge there,
+      // which the 2 m squares of ground would draw with teeth.
+      vertex.world_position.y += smoothstep(0.62, 0.97, shut) * wash + 0.26 * top * top * some + 0.05 * smoothstep(0.93, 0.99, shut);
+    }
+    vertex.world_position.y -= smoothstep(6000.0, 60000.0, far) * 40.0;
+  }
+}
+
+fragment {
+  vec2 SwellSlope(highp vec2 p, float t, vec4 s) {
+    highp vec2 k = s.xy * (6.2831853 / 32768.0);
+    return -k * s.w * sin(dot(k, p) - s.z * t);
+  }
+
+  void Surface(inout MaterialInputs material) {
+    highp vec3 p = GetWorldPosition();
+    highp vec2 q = p.xz + material_params.frame.xy;
+    float t = material_params.time;
+    float dist = length(v_viewvector);
+    vec3 sf = material_params.tile.w > 0.5 ? texture(surf, (p.xz - material_params.tile.xy) / material_params.tile.z).rgb : vec3(0.0);
+    // In the strait the first two channels give relative ebb and NOAA depth.
+    // Advect the small ripples west. Swell still enters from the Pacific.
+    float bay = step(1.5, material_params.tile.w);
+    // The far mesh has no channel map. Reach its open-water values
+    // before the first tidal tile can leave the near mesh.
+    float channel = 1.0 - bay * smoothstep(950.0, 1850.0, dist);
+    float ebb = bay * sf.r * channel;
+    float deep = bay * smoothstep(0.04, 0.68, sf.g);
+    sf.rg = mix(sf.rg, vec2(0.0, 0.44 * (1.0 - deep)), bay);
+    sf *= channel;
+    deep *= channel;
+    // On land the first two channels say how far up the sand this is, and
+    // whether it is sand at all.
+    float land = (1.0 - bay) * step(0.5, material_params.tile.w) * smoothstep(0.988, 0.999, sf.b);
+    float up = land * sf.r * 16.0, beach = land * sf.g;
+    sf.rg *= 1.0 - land;
+    float shore = -28.0 * log(max(sf.b, 0.0004));
+    float open = smoothstep(4.0, 130.0, shore);
+
+    vec2 swell = SwellSlope(q, t, vec4(173.0, 109.0, 0.620, 0.86)) +
+                 SwellSlope(q, t, vec4(297.0, 72.0, 0.758, 0.46)) +
+                 SwellSlope(q, t, vec4(359.0, 393.0, 1.001, 0.23));
+    // Integer rotations/scales keep all three spectra continuous on rebase.
+    // The broadest band bends the shorter troughs and modulates wind gusts.
+    highp vec2 uv = q / 32768.0;
+    vec3 broad = texture(waves, mat2(79.0, -23.0, 23.0, 79.0) * uv - vec2(0.008, 0.002) * t).rgb - 0.5;
+    // Two alternating phases keep shear bounded as time accumulates.
+    float drift = fract(t * 0.065);
+    highp vec2 stream = vec2(0.00092, -0.00012) * ebb;
+    highp vec2 flowUv = uv + stream * drift;
+    vec3 chop = texture(waves, mat2(241.0, 143.0, -143.0, 241.0) * flowUv
+                        + 0.028 * broad.rg - vec2(0.016, 0.012) * t).rgb - 0.5;
+    if (ebb > 0.0) {
+      vec3 next = texture(waves, mat2(241.0, 143.0, -143.0, 241.0) * (flowUv - stream)
+                        + 0.028 * broad.rg - vec2(0.016, 0.012) * t).rgb - 0.5;
+      chop = mix(chop, next, drift);
+    }
+    vec3 fine = texture(waves, mat2(821.0, -538.0, 538.0, 821.0) * uv
+                        - vec2(0.041, -0.012) * t).rgb - 0.5;
+    float close = 1.0 - smoothstep(55.0, 520.0, dist);
+    float gust = smoothstep(-0.22, 0.24, broad.r - 2.7 * swell.y);
+    vec2 ripples = broad.rg * 0.17 + chop.rg * (0.12 + 0.17 * gust) + fine.rg * (0.20 * close);
+    vec2 slope = (swell + ripples) * mix(0.38, 1.0, open) * mix(1.0, 0.35, land) * material_params.wind;
+    slope *= 1.0 - smoothstep(300.0, 3000.0, dist);
+
+    // sf.r locates photographed breakers. Fade their trailing wash gradually
+    // and confine the white water to that shelf, even under a low sun.
+    float lace = 0.5 + 0.42 * chop.b + 0.58 * fine.b;
+    float phase = shore * 0.24 + t * 0.78 + 0.9 * sin(dot(vec2(311.0, 157.0) * (6.2831853 / 32768.0), q)) + broad.g * 0.9 + chop.r * 1.7;
+    // Broken waves roll in as white lines with clear water between them, and
+    // each one ends in a thin lip of foam on the sand.
+    float front = smoothstep(0.45, 0.97, sin(phase));
+    float trail = smoothstep(-0.95, 0.75, sin(phase - 1.15));
+    float inshore = 1.0 - smoothstep(30.0, 74.0, shore);
+    float roll = inshore * (front * 0.80 + trail * 0.20);
+    float breakers = sf.r * mix(0.20, 0.62, smoothstep(16.0, 60.0, shore)) * (1.0 - 0.45 * open);
+    float film = p.y - 0.05 * land - 0.056 * up + 0.012 * chop.b;
+    if (land > 0.9 && beach > 0.5 && film < 0.0) discard;
+    float lip = (1.0 - smoothstep(0.012, 0.075, film)) * smoothstep(0.86, 0.99, sf.b);
+    float foam = clamp(max(breakers + roll, lip * 0.95), 0.0, 1.0);
+    // Holes grow as a patch thins, until only a net of bubbles is left.
+    foam *= smoothstep(1.02 - 0.80 * foam, 1.24 - 0.56 * foam, lace + 0.18 + broad.g * 0.28);
+
+    float shelf = clamp(0.72 * sf.g + 0.90 * (1.0 - smoothstep(0.0, 110.0, shore)), 0.0, 1.0);
+    vec3 water = mix(vec3(0.003, 0.037, 0.086), vec3(0.009, 0.185, 0.188), shelf);
+    water = mix(water, vec3(0.004, 0.053, 0.063), deep);
+    water *= 0.94 + 0.3 * broad.g - 2.5 * swell.x;
+    // Sand shows through the first half metre.
+    float depth = 0.024 * shore + max(0.0, film) * land;
+    float clear = exp(-depth * 4.6) * mix(1.0, beach, land) * (1.0 - bay) * step(0.5, material_params.tile.w);
+    water = mix(water, vec3(0.150, 0.118, 0.076) + vec3(0.012, 0.030, 0.026) * smoothstep(0.02, 0.2, depth), clear * 0.92);
+    material.base_color = vec4(mix(water, vec3(0.73, 0.8, 0.79), foam), 1.0);
+    material.normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+    // Broaden the solar reflection as individual facets become subpixel.
+    float rough = mix(0.155, 0.225, gust) + 0.14 * smoothstep(90.0, 1750.0, dist);
+    rough = mix(rough, 0.09, clear);
+    material.roughness = mix(rough, 0.86, foam);
+    material.specular = mix(0.47, 0.16, foam);
+  }
+}

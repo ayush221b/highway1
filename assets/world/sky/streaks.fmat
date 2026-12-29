@@ -1,0 +1,35 @@
+material {
+  name: "CoastalRain",
+  shading_model: unlit,
+  blending: alpha,
+  depth_write: false,
+  culling: none,
+  parameters: [
+    { type: vec4, name: drift, default: [0, 0, 0, 0] },
+    { type: vec4, name: streak, default: [0, 1, 0, 1] },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    // Wrap a field of drops around the eye in world space. All four corners
+    // share one seed, including on the frame a drop crosses a boundary.
+    highp vec3 eye = vertex.camera_position;
+    highp vec3 p = mod(vertex.world_position - eye + material_params.drift.xyz + 9.0, 18.0) - 9.0;
+    highp vec3 sideways = normalize(vec3(p.z, 0.0, -p.x) + vec3(0.00001));
+    float size = 0.6 + fract(vertex.uv1.x * 17.0) * 0.8;
+    vertex.world_position = eye + p + size * (
+      sideways * vertex.uv.x * 0.004 + vertex.uv.y * material_params.streak.xyz);
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec2 uv = GetUV0();
+    float d = length(v_viewvector);
+    float fade = smoothstep(0.85, 2.2, d) * (1.0 - smoothstep(6.0, 9.0, d));
+    float alpha = (1.0 - abs(uv.x)) * (1.0 - uv.y*uv.y) * fade;
+    material.base_color = vec4(vec3(0.80, 0.89, 1.0) * material_params.streak.w,
+                               alpha * material_params.drift.w * (0.1 + 0.16 * GetUV1().x));
+  }
+}

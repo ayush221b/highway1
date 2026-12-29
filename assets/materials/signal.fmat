@@ -1,0 +1,36 @@
+material {
+  name: "TrafficSignal",
+  shading_model: unlit,
+  depth_write: true,
+  parameters: [
+    { type: float, name: night, default: 0 },
+  ],
+}
+
+fragment {
+  // Instance color RGB = pure saturated red/amber/green/lamp tint;
+  // A = intensity (0 = unlit dark glass, 1 = lit bright beacon in daylight).
+  void Surface(inout MaterialInputs material) {
+    vec4 c = GetVertexColor();
+    vec2 p = GetUV0() * 2.0 - 1.0;
+    float r = length(p);
+    float on = clamp(c.a, 0.0, 1.0);
+    float night = clamp(material_params.night, 0.0, 1.0);
+
+    if (on < 0.05) {
+      // Unlit hooded dark tinted glass lens with subtle rim.
+      float rim = smoothstep(0.65, 1.0, r);
+      vec3 offCol = c.rgb * 0.035 + vec3(0.014, 0.015, 0.017) * (1.0 - 0.5 * rim);
+      material.base_color = vec4(offCol, 1.0);
+    } else {
+      // Vivid ACES-safe daylight signal lamp: saturated core + glowing outer halo
+      // so red, amber and green read unmistakably at 150 m in midday sun.
+      float core = 1.0 - smoothstep(0.0, 0.72, r);
+      float disc = 1.0 - smoothstep(0.62, 0.96, r);
+      float intensity = mix(2.8, 4.2, night) * (0.42 + 0.58 * disc);
+      // Slight hot center tint without desaturating the hue to white.
+      vec3 vivid = c.rgb * intensity + c.rgb * core * 1.15;
+      material.base_color = vec4(vivid, 1.0);
+    }
+  }
+}

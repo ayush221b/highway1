@@ -1,0 +1,175 @@
+material {
+  name: "Grove",
+  shading_model: lit,
+  depth_write: true,
+  culling: none,
+  alpha_to_coverage: true,
+  parameters: [
+    { type: float, name: time, default: 0 },
+    { type: float, name: reach, default: 4096 },
+    { type: sampler2d, name: bark, hint: default_white },
+    { type: sampler2d, name: sprays, hint: default_white },
+    { type: sampler2d, name: distant, hint: default_white },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    highp vec3 foot = vertex.model_transform[3].xyz;
+    float d = distance(foot.xz, vertex.camera_position.xz);
+    float kind = vertex.uv1.x;
+    float slot = vertex.uv1.y;
+    float h = vertex.position.y;
+    // A redwood's first live branches are already above the road camera.
+    // Carry the middle stem through the grove without filling both shadow
+    // cascades with the same high canopy. See TreeStand.follow.
+    float cell = floor(vertex.color.a * 16.0 + 0.5);
+    vec4 stops = cell == 5.0 ? vec4(16.0, 26.0, 58.0, 80.0)
+                             : vec4(28.0, 40.0, 82.0, 110.0);
+    // Collapse invisible bands before rasterisation. Tall distant cards
+    // otherwise cover the entire screen while passing underneath a crown.
+    if ((kind > 3.5 && (d <= stops.z || d >= material_params.reach)) || (kind < 1.5 && d >= stops.y) ||
+        (kind > 1.5 && kind < 3.5 && (d <= stops.x || d >= stops.w))) {
+      vertex.world_position = foot;
+      return;
+    }
+    if (kind > 3.5) {
+      // A single camera-facing portrait gives a stable silhouette from
+      // every bearing and avoids drawing both sides of a crossed pair.
+      vec2 view = vertex.camera_position.xz - foot.xz;
+      vec2 side = vec2(view.y, -view.x) / d;
+      float w = length(vertex.model_transform[0].xz);
+      float fade = 1.0 - smoothstep(0.80 * material_params.reach, material_params.reach, d);
+      vertex.world_position.xz = foot.xz + side * (vertex.position.x * w * fade);
+      vertex.world_position.y = mix(foot.y, vertex.world_position.y, fade);
+      vec2 n = side * (vertex.position.x * 1.4) + view * (0.54 / d);
+      vertex.world_normal = normalize(vec3(n.x, 0.12 + 0.38 * h, n.y));
+      if (cell != 5.0 && vertex.model_transform[0].x < 0.0) {
+        vertex.uv.x = 1.0 - vertex.uv.x;
+      }
+      vertex.uv = (vec2(mod(cell, 4.0), floor(cell * 0.25)) +
+                   clamp(vertex.uv, vec2(0.018, 0.012), vec2(0.982, 0.996))) / vec2(4.0, 6.0);
+      slot = cell;
+      if (cell > 15.5) {
+        vec2 palmUV = vertex.uv * vec2(4.0, 6.0) - vec2(0.0, 4.0);
+        vertex.uv = (vec2(5.0, 7.0) + palmUV) / vec2(9.0, 8.0);
+      }
+    } else if (slot < 7.5) {
+      // The crown is scaled to its surveyed width. At breast height use
+      // the scan's calibrated diameter irrespective of that width.
+      float height = vertex.model_transform[1].y;
+      float scale = (slot < 0.5 ? min(65.0, height) : height) /
+                    max(0.001, length(vertex.model_transform[0].xz));
+      float weight = 1.0 - smoothstep(0.22, 0.40, h);
+      vertex.world_position.xz = foot.xz + (vertex.world_position.xz - foot.xz) *
+          mix(1.0, scale, weight);
+    }
+    // Root flares on steep banks need to reach below the downhill edge.
+    if (slot < 0.5 && kind < 3.5) {
+      vertex.world_position.y += 1.7 * min(0.0, h) * vertex.model_transform[1].y;
+    }
+    float gust = sin(material_params.time * 1.65 + dot(foot.xz, vec2(21.0, 13.0)) * 0.006135923);
+    vertex.world_position.xz += vec2(0.046, 0.021) * gust * h * h;
+    vertex.uv1.y = slot + 0.5 * clamp(h, 0.0, 1.0);
+    vertex.color.a = 0.5 * (smoothstep(stops.x, stops.y, d) + smoothstep(stops.z, stops.w, d));
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    float kind = GetUV1().x;
+    float slot = floor(GetUV1().y + 0.1);
+    float h = (GetUV1().y - slot) * 2.0;
+    float lod = GetVertexColor().a * 2.0;
+    // Interleaved noise is identical for both overlapping models. Each
+    // pixel belongs to exactly one level, including the depth pass.
+    float noise = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    if (abs(floor(lod + noise) - floor((kind + 0.1) * 0.5)) > 0.5) discard;
+    bool wood = kind < 0.5 || (kind > 1.5 && kind < 2.5);
+    vec2 uv = GetUV0();
+    vec3 rgb;
+    vec3 normal = normalize(GetWorldNormal());
+    float alpha = 1.0;
+    if (wood) {
+      vec2 tile = vec2(mod(slot, 3.0), floor(slot / 3.0));
+      vec2 coord = uv * vec2(1.0, 5.0);
+      vec2 st = (tile + 0.012 + 0.976 * fract(coord)) / 3.0;
+      rgb = textureGrad(bark, st, dFdx(coord) / 3.0, dFdy(coord) / 3.0).rgb;
+      rgb *= mix(0.46, 0.90, smoothstep(0.0, 0.075, h));
+      if (slot < 0.5) {
+        // Finer vertical grooves on the fibrous red bark.
+        vec2 detail = fract(coord * vec2(5.0, 1.25));
+        float ridges = texture(bark, (0.012 + 0.976 * detail) / 3.0).r;
+        rgb *= vec3(.79, .59, .50) * clamp(.46 + ridges * 2.38, .52, 1.56);
+        // Perturb only the close bark, using relief from the same scan.
+        if (kind < 0.5) {
+          highp vec3 p = GetWorldPosition();
+          vec3 dx = dFdx(p), dy = dFdy(p);
+          vec3 u = cross(dy, normal), v = cross(normal, dx);
+          float det = dot(dx, u);
+          vec3 gradient = (u * dFdx(ridges) + v * dFdy(ridges)) * sign(det);
+          normal = normalize(normal - .026 * gradient / max(abs(det), 1e-6));
+        }
+      }
+    } else {
+      vec4 mask = kind > 3.5 && slot < 15.5 ? texture(distant, uv) : texture(sprays, uv);
+      // Keep the open area of fine leaves as the texture minifies. A
+      // low cut-off here fills the gaps between sprays at road distances.
+      alpha = kind > 3.5 ? smoothstep(0.10, 0.53, mask.a)
+                         : smoothstep(0.27, 0.65, mask.a);
+      if (kind > 3.5 && slot != 5.0 && slot != 0.0) {
+        // Preserve the fractional coverage of gaps after mip filtering,
+        // including with SMAA where alpha-to-coverage alone has no effect.
+        if (mask.a < 0.16 + noise * 0.43) discard;
+      }
+      if (alpha < 0.01) discard;
+      vec3 tint = GetVertexColor().rgb;
+      if (kind > 3.5) {
+        // The baked pictures include the stem. Keep its bark neutral
+        // as it fades in over the wood mesh. The palm has a long bole.
+        float fork = slot > 15.5 ? 0.81 : (slot == 12.0 ? 0.45 : 0.24);
+        if (slot == 10.0) fork = .12;
+        vec3 barkTint = slot == 5.0 ? vec3(0.24, 0.105, 0.067)
+                                    : vec3(0.21, 0.17, 0.12);
+        float woodPart = step(0.5, slot) * (1.0 - smoothstep(fork - .08, fork + .08, h));
+        float value = slot == 5.0 ? .62 : (slot == 12.0 ? .97 : .76);
+        tint = mix(tint * value, barkTint, woodPart);
+      } else if (slot == 1.0 || slot == 7.0 || slot == 6.0) {
+        // Keep the colour shift local to each photographed twig.
+        float sun = fract(floor(uv.y * 8.0) * .618);
+        tint *= mix(vec3(.90, .95, 1.03), vec3(1.20, 1.08, .92), sun);
+      }
+      rgb = mask.rgb * tint * mix(0.59, 1.18, h);
+    }
+    material.base_color = vec4(rgb, alpha);
+    material.normal = wood ? normal : normalize(normal + vec3(0.0, 0.18, 0.0));
+    material.roughness = wood ? 0.94 : 0.81;
+    material.occlusion = mix(0.65, 1.0, h);
+    material.specular = 0.16;
+  }
+
+  LightTerms Light(MaterialInputs material, LightContext light) {
+    float nl = dot(material.normal, light.light_vector);
+    float through = max(0.0, -dot(light.view, light.light_vector));
+    float kind = GetUV1().x;
+    float leaf = max(step(3.5, kind), mod(floor(kind + 0.1), 2.0));
+    // A spray contains leaves facing both ways. Share incident light
+    // across the two sides so one card cannot flash white as it turns.
+    float front = max(0.0, nl);
+    float canopy = 0.14 + 0.34 * abs(nl) + 0.10 * nl;
+    float diffuse = mix(front, canopy, leaf);
+    if (kind > 3.5) {
+      float cell = floor(GetUV1().y + .1);
+      // The distant portrait faces the viewer. Its backlit side still
+      // transmits light through the leaves just as the mesh does.
+      diffuse = cell == 5.0 ? 0.22 + 0.78 * nl
+                            : 0.25 + 0.44 * front + 0.10 * max(0.0, -nl);
+    }
+    vec3 wrap = vec3(max(0.0, diffuse))
+              + leaf * vec3(0.18, 0.20, 0.08) * through * through * max(0.0, -nl);
+    LightTerms terms;
+    terms.diffuse = light.area_diffuse + material.base_color.rgb * light.radiance * wrap * 0.31831;
+    terms.specular = light.area_specular;
+    return terms;
+  }
+}

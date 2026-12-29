@@ -1,0 +1,163 @@
+material {
+  name: "LandSolid",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: float, name: time, default: 0 },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    float kind = floor(vertex.uv1.x + 0.5);
+    highp vec3 root = vertex.model_transform[3].xyz;
+    if (kind < 1.5) {
+      // Tree trunks and branches sway in lockstep with their 3D foliage crowns.
+      float h = vertex.uv1.y;
+      float gust = sin(material_params.time * 1.65 + dot(root.xz, vec2(21.0, 13.0)) * 0.006135923)
+                 + 0.38 * sin(material_params.time * 3.2 + dot(root.xz, vec2(89.0, -23.0)) * 0.006135923);
+      vertex.world_position.xz += vec2(0.048, 0.023) * gust * h * h;
+    } else if (kind > 5.5) {
+      // Coastal birds: gentle lazy wingbeats in vertex space.
+      float wing = abs(vertex.position.x);
+      float phase = vertex.uv1.y * 6.283185 + dot(root.xz, vec2(0.17, 0.29));
+      float beat = sin(material_params.time * 4.6 + phase);
+      vertex.world_position.y += beat * wing * wing * 0.52;
+    }
+  }
+}
+
+fragment {
+  float Hash2(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float Noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = Hash2(i);
+    float b = Hash2(i + vec2(1.0, 0.0));
+    float c = Hash2(i + vec2(0.0, 1.0));
+    float d = Hash2(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float Fbm2(vec2 p) {
+    return 0.55 * Noise2(p) + 0.30 * Noise2(p * 2.13 + vec2(7.3, 1.9)) +
+           0.15 * Noise2(p * 4.47 + vec2(2.1, 9.7));
+  }
+
+  vec3 PerturbNormal(vec3 n, float h, float strength) {
+    highp vec3 p = GetWorldPosition();
+    vec3 dpdx = dFdx(p);
+    vec3 dpdy = dFdy(p);
+    float dhdx = dFdx(h);
+    float dhdy = dFdy(h);
+    vec3 r1 = cross(dpdy, n);
+    vec3 r2 = cross(n, dpdx);
+    float det = dot(dpdx, r1);
+    if (abs(det) < 1e-6) return n;
+    vec3 surfGrad = sign(det) * (dhdx * r1 + dhdy * r2) / max(abs(det), 1e-5);
+    return normalize(n - surfGrad * strength);
+  }
+
+  void Surface(inout MaterialInputs material) {
+    vec4 vc = GetVertexColor();
+    vec2 uv = GetUV0();
+    vec2 meta = GetUV1();
+    float kind = floor(meta.x + 0.5);
+    vec3 color = vc.rgb;
+    vec3 n = normalize(GetWorldNormal());
+    float rough = 0.90;
+    float spec = 0.20;
+    float occ = 1.0;
+    float bumpH = 0.0;
+    float bumpStr = 0.0;
+
+    if (kind < 0.5) {
+      // 0: Natural fibrous bark (organic multi-scale vertical ridges, no hard ink lines).
+      float warp = Fbm2(uv * vec2(4.0, 1.8)) * 0.45;
+      float coarse = Fbm2(vec2(uv.x * 16.0 + warp, uv.y * 2.6));
+      float fine = Fbm2(vec2(uv.x * 38.0 - warp * 0.7, uv.y * 8.5));
+      float ridge = coarse * 0.65 + fine * 0.35;
+      float bark = 0.70 + 0.44 * ridge;
+      float rootShade = mix(0.68, 1.0, smoothstep(0.0, 0.14, meta.y));
+      vec3 moss = vec3(0.058, 0.102, 0.038);
+      float mossMask = (1.0 - smoothstep(0.0, 0.11, meta.y)) * smoothstep(0.46, 0.78, fine) * 0.42;
+      color = mix(color * bark * rootShade, moss, mossMask);
+      occ = mix(0.76, 1.0, ridge);
+      bumpH = ridge;
+      bumpStr = 0.036;
+      rough = 0.95;
+      spec = 0.12;
+    } else if (kind < 1.5) {
+      // 1: Mottled / peeling pale bark (Sycamore camo, Eucalyptus ribbons, Cypress).
+      float patchA = Fbm2(uv * vec2(6.5, 4.5));
+      float strip = Fbm2(uv * vec2(18.0, 3.2));
+      float mottle = smoothstep(0.36, 0.64, patchA * 0.72 + strip * 0.28);
+      vec3 pale = color * 1.22 + vec3(0.025, 0.024, 0.018);
+      vec3 dark = color * 0.62;
+      color = mix(dark, pale, mottle) * mix(0.74, 1.0, smoothstep(0.0, 0.14, meta.y));
+      occ = mix(0.80, 1.0, mottle);
+      bumpH = mottle * 0.5 + strip * 0.5;
+      bumpStr = 0.026;
+      rough = 0.89;
+      spec = 0.16;
+    } else if (kind < 2.5) {
+      // 2: Weathered split-timber fence rails & wooden harvest crates.
+      float grain = Fbm2(uv * vec2(24.0, 4.5));
+      color *= 0.76 + 0.38 * grain;
+      bumpH = grain;
+      bumpStr = 0.024;
+      rough = 0.92;
+      spec = 0.15;
+    } else if (kind < 3.5) {
+      // 3: Tilled dark farm soil beds with clods and furrow ridges.
+      float clod = Fbm2(uv * vec2(18.0, 18.0));
+      float ridge = 0.82 + 0.26 * sin(uv.x * 18.85);
+      color *= ridge * (0.78 + 0.38 * clod);
+      bumpH = clod;
+      bumpStr = 0.040;
+      rough = 0.95;
+      spec = 0.14;
+    } else if (kind < 4.5) {
+      // 4: Painted farm tractors / ribbed pumpkins.
+      float rib = meta.y > 0.5 ? (0.84 + 0.22 * cos(uv.x * 50.265)) : 1.0;
+      color *= rib;
+      bumpH = meta.y > 0.5 ? cos(uv.x * 50.265) * 0.5 : 0.0;
+      bumpStr = meta.y > 0.5 ? 0.025 : 0.0;
+      rough = meta.y > 0.5 ? 0.54 : 0.38;
+      spec = meta.y > 0.5 ? 0.42 : 0.58;
+    } else if (kind < 5.5) {
+      // 5: Grazing cattle and Hearst Ranch zebras.
+      if (meta.y > 0.5) {
+        float warp = Noise2(uv * 5.0) * 0.26;
+        float stripe = smoothstep(-0.08, 0.14, sin((uv.x * 16.0 + warp) * 3.14159));
+        color = mix(vec3(0.032, 0.032, 0.036), vec3(0.78, 0.76, 0.70), stripe);
+      } else {
+        float spot = smoothstep(0.42, 0.58, Noise2(uv * 4.5));
+        color *= mix(0.82, 1.18, spot);
+      }
+      rough = 0.84;
+      spec = 0.22;
+    } else {
+      // 6: Soaring coastal birds.
+      color *= 0.88 + 0.20 * uv.y;
+      rough = 0.78;
+      spec = 0.24;
+    }
+
+    if (bumpStr > 0.0) {
+      float distFade = 1.0 - smoothstep(45.0, 120.0, length(v_viewvector));
+      n = PerturbNormal(n, bumpH, bumpStr * distFade);
+    }
+
+    material.base_color = vec4(color, 1.0);
+    material.normal = n;
+    material.occlusion = occ;
+    material.roughness = rough;
+    material.specular = spec;
+  }
+}

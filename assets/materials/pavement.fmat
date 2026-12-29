@@ -1,0 +1,156 @@
+material {
+  name: "Pavement",
+  shading_model: lit,
+  depth_write: true,
+  alpha_to_coverage: true,
+  parameters: [
+    { type: float, name: grove, default: 0 },
+    { type: float, name: wetness, default: 0 },
+    { type: sampler2d, name: asphalt_col, hint: default_white },
+    { type: sampler2d, name: asphalt_nor, hint: default_normal },
+  ],
+}
+
+fragment {
+  // A stripe narrower than one pixel must lose coverage as it recedes.
+  float Stripe(float d, float halfWidth, float e) {
+    return clamp((halfWidth + e - abs(d)) / (2.0 * e), 0.0, min(1.0, halfWidth / e));
+  }
+
+  // Independent repair crews per lane. Avoid large sine arguments down-route.
+  vec3 RepairSeed(highp vec2 cell) {
+    highp vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.xxy + p.yzz) * p.zyx);
+  }
+
+  void Surface(inout MaterialInputs material) {
+    highp vec2 uv = GetUV0();
+    vec4 lay = GetVertexColor() * 8.0;
+    float x = uv.x, north = floor(lay.g + 0.5), lane = lay.b, shoulder = lay.a;
+    // Both carriageways are sampled southward. A zero south lane count
+    // means the median is on the right, with the kerb on the left.
+    bool northbound = lay.r < 0.5;
+    bool oneway = northbound || north < 0.5;
+    float left = GetUV1().x, right = GetUV1().y;
+    float infill = max(0.0, (lay.r - floor(lay.r + 0.5)) * 5.0);
+    float over = max(left - x - (northbound ? 0.0 : infill), x - right - (northbound ? infill : 0.0)) - shoulder;
+    vec4 tangent = GetWorldTangent();
+    float deck = max(0.0, -tangent.w);
+    float outer = oneway ? step(0.0, northbound ? -x : x) : 1.0;
+    float kerb = max(0.0, tangent.w) * outer;
+    float dist = length(v_viewvector);
+    float nearDetail = 1.0 - smoothstep(12.0, 55.0, dist);
+    vec2 aa = max(fwidth(uv) * 0.55, vec2(0.002));
+
+    // Three square, differently oriented fields. Each advances an integer
+    // number of tiles per 4096 m. The coarse samples are low-pass filtered
+    // so they supply changes of binder colour, never oversized stones.
+    highp vec2 fineUV = uv * (1079.0 / 4096.0);
+    highp vec2 chipsUV = mat2(287.0, 211.0, -211.0, 287.0) * (uv / 4096.0);
+    highp vec2 ageUV = mat2(47.0, -31.0, 31.0, 47.0) * (uv / 4096.0);
+    float mean = textureLod(asphalt_col, vec2(0.5), 9.0).g;
+    float grain = texture(asphalt_col, fineUV).g / mean - 1.0;
+    float chips = texture(asphalt_col, chipsUV).g / mean - 1.0;
+    float age = textureLod(asphalt_col, ageUV, 4.0).g / mean - 1.0;
+    float stone = clamp(2.45 * grain + 1.35 * chips, -0.52, 0.8);
+    vec2 bump = texture(asphalt_nor, fineUV).xy * 2.0 - 1.0;
+
+    float k = (x - left) / lane;
+    float across = (fract(k) - 0.5) * lane;
+    // The infill between carriageways is paved but carries no traffic.
+    float traffic = 1.0 - smoothstep(-0.35, 0.0, max(left - x, x - right));
+    float tread = abs(across + clamp(age, -0.1, 0.1));
+    float polish = (1.0 - smoothstep(0.09, 0.46, abs(tread - 0.81))) * traffic;
+    float oil = (1.0 - smoothstep(0.02, 0.55, tread)) * traffic;
+    vec3 color = mix(vec3(0.099, 0.096, 0.091), vec3(0.18, 0.17, 0.15), deck);
+    color *= clamp(1.0 + age * 2.7 + stone * (0.47 + 0.47 * nearDetail), 0.43, 1.68);
+    color *= 1.0 - (0.125 + age) * polish - (0.15 - age) * oil;
+
+    // Stagger the cutouts, vary their size and roughen the tar fillets.
+    // Leave a margin inside each cell so that cracks die out at their ends.
+    highp float station = uv.y / 16.0 + floor(k) * 0.371;
+    vec3 seed = RepairSeed(vec2(floor(k), mod(floor(station), 256.0)));
+    float dy = (fract(station) - 0.5) * 16.0;
+    vec2 local = vec2(across - (seed.x - 0.5) * 1.2, dy - (seed.y - 0.5) * 7.0);
+    // Small cold patches, with a broken bead of sealant. Round off the
+    // corners and disturb the cut with both loose chips and binder wear.
+    vec2 cut = abs(local) - vec2(0.16 + seed.y * 0.28, 0.32 + seed.x * 0.77);
+    float lip = length(max(cut, vec2(0.0))) + min(max(cut.x, cut.y), 0.0) - 0.11;
+    lip += clamp(0.17 * stone + 0.57 * chips + 0.44 * age, -0.085, 0.085);
+    float blur = 0.018 + mix(aa.x, aa.y, smoothstep(-0.09, 0.09, cut.y - cut.x));
+    float fix = step(0.915, seed.z) * traffic * (1.0 - deck) * nearDetail;
+    float fill = 1.0 - smoothstep(-blur - 0.05, blur + 0.05, lip);
+    color *= 1.0 - fix * fill * (0.06 + 0.10 * seed.y);
+    float tar = fix * Stripe(lip, 0.025, blur) * clamp(0.64 - stone, 0.17, 0.85);
+    float drift = (0.5 - seed.y) * 0.21 * dy + age * 3.7 + chips * 0.66 + grain * 0.14;
+    float split = Stripe(local.x + drift, 0.028, aa.x + 0.008);
+    split += 0.7 * Stripe(local.x - abs(dy) * 0.31 + drift * 0.62, 0.015, aa.x);
+    tar += split * step(seed.z, 0.35) * (1.0 - smoothstep(1.2, 3.0 + seed.x * 4.0, abs(dy))) * traffic;
+    float joint = mod(uv.y, 32.0) - 16.0;
+    float seam = RepairSeed(vec2(7.0, floor(uv.y / 32.0))).x;
+    joint += (seam - 0.5) * 18.0 + (0.08 * stone + 0.05 * x) * (1.0 - deck);
+    tar += Stripe(joint, 0.035 + 0.028 * deck, aa.y) * max(deck, step(0.61, seam));
+    tar = min(tar, 1.0) * nearDetail;
+    color *= 1.0 - 0.64 * tar;
+
+    // Rounded thermoplastic edges. Use signed distance for the lip normal
+    // and chip the edges with the same stones that show through the paint.
+    float atLeft = x - (left + 0.12), atRight = x - (right - 0.12);
+    float yellow = oneway ? (northbound ? atRight : atLeft) : abs(x) - 0.15;
+    float white = oneway ? (northbound ? atLeft : atRight) : max(-atLeft, atRight);
+    float line = floor(k + 0.5);
+    float inner = step(0.5, line) * step(line, (right - left) / lane - 0.5);
+    if (!oneway && abs(line - north) < 0.5) inner = 0.0;
+    // 12 ft on, 36 ft off, continuous through section boundaries.
+    float dash = Stripe(fract(uv.y * (280.0 / 4096.0)) - 0.125, 0.125, aa.y / 14.63) * inner;
+    float divider = (k - line) * lane;
+    float width = 0.055 + clamp(stone * 0.019, -0.014, 0.009);
+    float gold = Stripe(yellow, width, aa.x);
+    float chalk = max(Stripe(white, width, aa.x), Stripe(divider, width, aa.x) * dash);
+    float paint = max(gold, chalk);
+    float chip = 1.0 - smoothstep(-0.48, -0.18, stone + age);
+    float wear = clamp(0.87 + 0.36 * stone + 0.94 * age - 0.42 * tar - 0.46 * chip, 0.15, 0.99);
+    color = mix(color, vec3(0.68, 0.372, 0.026), gold * wear);
+    color = mix(color, vec3(0.64, 0.63, 0.56), chalk * wear);
+    float side = oneway ? 1.0 : sign(x);
+    float bevel = sign(yellow) * side * gold + sign(white) * side * Stripe(white, width, aa.x)
+                + sign(divider) * Stripe(divider, width, aa.x) * dash;
+    bevel *= (1.0 - paint) * 0.62 * nearDetail;
+
+    // A poured gutter at the kerb. On open road, fines wash back across
+    // the asphalt, then break into loose stone before the coverage cut.
+    float edge = over + clamp(age * 3.7 + chips * 0.85 + stone * 0.31, -0.4, 0.4);
+    float joined = (1.0 - outer) * smoothstep(0.0, 0.09, infill);
+    float dust = smoothstep(-0.53, 0.19, edge) * (1.0 - max(joined, max(kerb, deck)));
+    vec3 gravel = vec3(0.225, 0.193, 0.143) * clamp(1.0 + 1.63 * stone + age, 0.28, 1.94);
+    color = mix(color, gravel, dust);
+    float gutter = kerb * smoothstep(-0.29 - aa.x, -0.27 + aa.x, over);
+    color = mix(color, vec3(0.205, 0.187, 0.151) * (1.0 + stone * 0.62), gutter);
+    color *= 1.0 - gutter * (0.52 * smoothstep(-0.16, 0.0, over) + 0.42 * Stripe(mod(uv.y, 4.0) - 2.0, 0.013, aa.y));
+    color *= 1.0 - kerb * 0.55 * Stripe(over + 0.29, 0.018, aa.x);
+    float ragged = 0.4 + clamp(age * 1.6 + stone * 0.39 + chips, -0.38, 0.29);
+
+    // A thin film starts reflecting before depressions fill with water.
+    float wet = sqrt(material_params.wetness);
+    float film = min(1.0, wet * 2.65);
+    float pool = wet * (1.0 - smoothstep(-0.05, 0.045, age + 0.1 * chips - 0.025 * polish));
+    vec3 n = GetWorldNormal();
+    vec3 axis = tangent.xyz;
+    bump *= nearDetail * (0.65 + dust - 0.31 * polish);
+    vec3 relief = axis * (bump.x + bevel) + cross(n, axis) * bump.y;
+    material.normal = normalize(n + relief * (1.0 - 0.92 * pool));
+    material.roughness = mix(0.79 - 0.23 * polish - 0.17 * paint - 0.24 * tar + 0.1 * dust, 0.25, film) - pool * 0.17;
+    material.specular = mix(0.54, 0.94, film);
+    // Low-frequency gaps in the high canopy. Use the road UVs so the
+    // patches stay in place through a change of floating origin.
+    if (material_params.grove > 0.0) {
+      float gaps = texture(asphalt_col, uv * (121.0 / 4096.0)).g / mean - 1.0;
+      float tips = texture(asphalt_col, uv * (537.0 / 4096.0)).g / mean - 1.0;
+      float light = smoothstep(0.045, 0.21, gaps + .42 * tips);
+      color *= mix(vec3(1.0), mix(vec3(.47,.57,.46), vec3(1.34,1.29,1.00), light),
+                   material_params.grove);
+    }
+    material.base_color = vec4(color * (1.0 - 0.5 * wet), over > ragged ? 0.0 : 1.0);
+  }
+}

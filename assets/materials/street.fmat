@@ -1,0 +1,209 @@
+material {
+  name: "StreetPavement",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: float, name: wetness, default: 0 },
+    { type: sampler2d, name: asphalt_col, hint: default_white },
+    { type: sampler2d, name: asphalt_nor, hint: default_normal },
+  ],
+}
+
+fragment {
+  float Stripe(float d, float halfWidth, float e) {
+    return clamp((halfWidth + e - abs(d)) / (2.0 * e), 0.0, min(1.0, halfWidth / e));
+  }
+
+  vec3 Hash3(highp vec2 cell) {
+    highp vec3 p = fract(cell.xyx * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.xxy + p.yzz) * p.zyx);
+  }
+
+  void Surface(inout MaterialInputs material) {
+    highp vec2 uv = GetUV0();
+    vec2 info = GetUV1();
+    vec4 vc = GetVertexColor();
+    float halfW = info.x;
+    float mode = info.y;
+    bool isJunction = mode < -0.5;
+    float roadClass = floor(vc.b * 8.0 + 0.5);
+    float lanesFwd = floor(vc.r * 8.0 + 0.5);
+    float lanesBack = floor(vc.g * 8.0 + 0.5);
+    float seedVal = vc.a;
+
+    float dist = length(v_viewvector);
+    float nearDetail = 1.0 - smoothstep(14.0, 75.0, dist);
+    vec2 aa = max(fwidth(uv) * 0.55, vec2(0.003));
+
+    // Asphalt grain matching pavement.fmat so side streets blend into Highway 1.
+    highp vec2 wuv = isJunction ? uv : uv + vec2(seedVal * 13.7, seedVal * 29.3);
+    highp vec2 fineUV = wuv * 0.2634;
+    highp vec2 chipsUV = mat2(0.070, 0.0515, -0.0515, 0.070) * wuv;
+    highp vec2 ageUV = mat2(0.0115, -0.0076, 0.0076, 0.0115) * wuv;
+    float mean = textureLod(asphalt_col, vec2(0.5), 9.0).g;
+    float grain = texture(asphalt_col, fineUV).g / mean - 1.0;
+    float chips = texture(asphalt_col, chipsUV).g / mean - 1.0;
+    float age = textureLod(asphalt_col, ageUV, 4.0).g / mean - 1.0;
+    float stone = clamp(2.45 * grain + 1.35 * chips, -0.52, 0.8);
+    vec2 bump = texture(asphalt_nor, fineUV).xy * 2.0 - 1.0;
+
+    // Alley/service streets slightly lighter worn grey; residential & arterial asphalt darker.
+    vec3 baseCol = mix(vec3(0.118, 0.114, 0.107), vec3(0.098, 0.095, 0.090), smoothstep(1.0, 3.0, roadClass));
+    vec3 color = baseCol * clamp(1.0 + age * 2.5 + stone * (0.45 + 0.45 * nearDetail), 0.45, 1.65);
+
+    // Patched asphalt utility trenches & cold-mix repairs with tar beads.
+    highp vec2 patchCell = floor(wuv / vec2(4.2, 11.0));
+    vec3 ps = Hash3(patchCell + vec2(seedVal * 17.0, 3.1));
+    vec2 pLocal = (fract(wuv / vec2(4.2, 11.0)) - 0.5) * vec2(4.2, 11.0);
+    pLocal -= (ps.xy - 0.5) * vec2(1.4, 4.5);
+    vec2 cut = abs(pLocal) - vec2(0.45 + ps.y * 0.65, 0.75 + ps.x * 1.6);
+    float lip = length(max(cut, vec2(0.0))) + min(max(cut.x, cut.y), 0.0) - 0.09;
+    lip += clamp(0.14 * stone + 0.4 * chips, -0.07, 0.07);
+    float hasPatch = step(0.84, ps.z) * nearDetail;
+    float patchFill = 1.0 - smoothstep(-0.04, 0.04, lip);
+    // Darker newer asphalt inside utility patch.
+    color *= 1.0 - hasPatch * patchFill * (0.14 + 0.12 * ps.y);
+    float tar = hasPatch * Stripe(lip, 0.028, max(aa.x, aa.y) + 0.01) * 0.75;
+    // Longitudinal & transverse tar cracks.
+    float crackDrift = age * 2.4 + chips * 0.55;
+    float crack = Stripe(pLocal.x + crackDrift, 0.022, aa.x + 0.008) * step(ps.z, 0.34);
+    crack *= 1.0 - smoothstep(1.2, 3.4, abs(pLocal.y));
+    tar = min(1.0, tar + crack * nearDetail * 0.8);
+    color *= 1.0 - 0.62 * tar;
+
+    // Subtle cast-iron utility covers offset cleanly into the outer wheel track
+    // (never on the centerline or painted lines, never dark black blobs).
+    highp vec2 mhCell = floor(wuv / vec2(18.0, 48.0));
+    vec3 ms = Hash3(mhCell + vec2(5.7, 11.3));
+    float manhole = 0.0;
+    if (!isJunction && ms.z > 0.88 && abs(uv.x) > 1.55 && abs(uv.x) < halfW - 1.35) {
+      vec2 mLocal = (fract(wuv / vec2(18.0, 48.0)) - 0.5) * vec2(18.0, 48.0);
+      vec2 mCenter = (ms.xy - 0.5) * vec2(1.4, 8.0);
+      float r = length(mLocal - mCenter);
+      float disc = 1.0 - smoothstep(0.24 - aa.x, 0.24 + aa.x, r);
+      float rim = Stripe(r - 0.26, 0.024, aa.x);
+      float waffle = sin((mLocal.x - mCenter.x) * 75.0) * sin((mLocal.y - mCenter.y) * 75.0);
+      vec3 iron = vec3(0.145, 0.140, 0.132) * (0.90 + 0.15 * waffle * nearDetail);
+      color = mix(color, iron, disc * 0.85);
+      color = mix(color, vec3(0.088, 0.085, 0.080), rim * 0.65);
+      manhole = max(disc, rim);
+    }
+
+    float paint = 0.0;
+    float railMetal = 0.0;
+    float polish = 0.0;
+
+    if (!isJunction) {
+      float x = uv.x;
+      float mInt = floor(mode + 0.5);
+      float gutterL = mod(mInt, 2.0);
+      float gutterR = mod(floor(mInt / 2.0), 2.0);
+      float oneWay = mod(floor(mInt / 4.0), 2.0);
+      float hasPark = mod(floor(mInt / 8.0), 2.0);
+      float hasTram = mod(floor(mInt / 16.0), 2.0);
+
+      // Subtle wheel tracks along travel lanes.
+      float laneCount = max(1.0, lanesFwd + lanesBack);
+      float travelHalf = max(1.5, halfW - hasPark * 2.0);
+      float laneW = (2.0 * travelHalf) / laneCount;
+      float k = (x + travelHalf) / max(laneW, 2.2);
+      float across = (fract(k) - 0.5) * laneW;
+      float inTravel = 1.0 - smoothstep(travelHalf - 0.2, travelHalf + 0.1, abs(x));
+      float tread = abs(across);
+      polish = (1.0 - smoothstep(0.10, 0.48, abs(tread - 0.78))) * inTravel;
+      float oil = (1.0 - smoothstep(0.02, 0.52, tread)) * inTravel;
+      color *= 1.0 - 0.11 * polish - 0.12 * oil;
+
+      // Painted road lines (double yellow center, dashed lane lines, parking stripe).
+      float gold = 0.0;
+      float chalk = 0.0;
+      float lw = 0.055;
+      if (oneWay < 0.5 && roadClass >= 2.0 && halfW >= 4.2) {
+        if (roadClass >= 3.0) {
+          // California double yellow centreline.
+          gold = max(Stripe(x - 0.12, lw, aa.x), Stripe(x + 0.12, lw, aa.x));
+        } else if (halfW >= 4.6) {
+          // Dashed yellow centreline on wide residential streets.
+          float dashY = Stripe(fract(uv.y / 9.0) - 0.18, 0.18, aa.y / 9.0);
+          gold = Stripe(x, lw, aa.x) * dashY;
+        }
+      }
+      // Dashed white multi-lane dividers: strictly inside each direction's own
+      // half so dashes NEVER touch or cross the double-yellow centerline.
+      float dashW = Stripe(fract(uv.y / 11.0) - 0.14, 0.14, aa.y / 11.0);
+      if (oneWay > 0.5 && laneCount >= 2.0) {
+        float line = floor(k + 0.5);
+        float inner = step(0.5, line) * step(line, laneCount - 0.5);
+        chalk = max(chalk, Stripe((k - line) * laneW, lw, aa.x) * dashW * inner);
+      } else if (oneWay < 0.5 && abs(x) > 0.75) {
+        if (x > 0.0 && lanesFwd >= 2.0 && travelHalf > 3.2) {
+          float lwF = travelHalf / lanesFwd;
+          float kF = x / max(lwF, 2.2);
+          float lF = floor(kF + 0.5);
+          float inF = step(0.5, lF) * step(lF, lanesFwd - 0.5);
+          chalk = max(chalk, Stripe((kF - lF) * lwF, lw, aa.x) * dashW * inF);
+        } else if (x < 0.0 && lanesBack >= 2.0 && travelHalf > 3.2) {
+          float lwB = travelHalf / lanesBack;
+          float kB = (-x) / max(lwB, 2.2);
+          float lB = floor(kB + 0.5);
+          float inB = step(0.5, lB) * step(lB, lanesBack - 0.5);
+          chalk = max(chalk, Stripe((kB - lB) * lwB, lw, aa.x) * dashW * inB);
+        }
+      }
+      // Parking lane white edge line (where curb parking exists on wide streets).
+      if (hasPark > 0.5 && halfW >= 4.6 && roadClass >= 2.0) {
+        float px = halfW - 2.25;
+        chalk = max(chalk, Stripe(abs(x) - px, 0.048, aa.x) * 0.72);
+      }
+      float wear = clamp(0.86 + 0.30 * stone + 0.7 * age - 0.35 * tar, 0.25, 0.98);
+      color = mix(color, vec3(0.68, 0.372, 0.026), gold * wear);
+      color = mix(color, vec3(0.64, 0.63, 0.56), chalk * wear);
+      paint = max(gold, chalk);
+
+      // Standard-gauge 1.435 m grooved steel tram rails set flush in the street.
+      if (hasTram > 0.5) {
+        float railDist = abs(abs(x) - 0.7175);
+        float groove = Stripe(railDist - 0.048, 0.026, aa.x + 0.004);
+        float head = Stripe(railDist, 0.036, aa.x + 0.004);
+        float concreteBed = 1.0 - smoothstep(0.95, 1.05, abs(x));
+        color = mix(color, color * 1.16 + vec3(0.022), concreteBed * 0.42);
+        color = mix(color, vec3(0.022, 0.022, 0.024), groove * 0.92);
+        color = mix(color, vec3(0.42, 0.44, 0.47), head);
+        railMetal = head;
+      }
+
+      // Poured concrete gutters matching pavement.fmat along curbed edges.
+      float dLeft = x + halfW;
+      float dRight = halfW - x;
+      float gL = gutterL * (1.0 - smoothstep(0.28 - aa.x, 0.31 + aa.x, dLeft));
+      float gR = gutterR * (1.0 - smoothstep(0.28 - aa.x, 0.31 + aa.x, dRight));
+      float gutter = max(gL, gR);
+      float gEdge = min(dLeft, dRight);
+      float gJoint = Stripe(mod(uv.y, 4.0) - 2.0, 0.014, aa.y);
+      vec3 gCol = vec3(0.205, 0.187, 0.151) * (1.0 + stone * 0.55);
+      color = mix(color, gCol, gutter);
+      color *= 1.0 - gutter * (0.45 * (1.0 - smoothstep(0.0, 0.16, gEdge)) + 0.38 * gJoint);
+      float seamL = gutterL * Stripe(dLeft - 0.30, 0.018, aa.x);
+      float seamR = gutterR * Stripe(dRight - 0.30, 0.018, aa.x);
+      color *= 1.0 - 0.52 * max(seamL, seamR);
+    }
+
+    float wet = sqrt(material_params.wetness);
+    float film = min(1.0, wet * 2.65);
+    float pool = wet * (1.0 - smoothstep(-0.05, 0.045, age + 0.1 * chips));
+    vec3 n = GetWorldNormal();
+    bump *= nearDetail * (0.60 - 0.25 * polish) * (1.0 - railMetal);
+    vec3 tAxis = normalize(cross(n, abs(n.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 bAxis = cross(n, tAxis);
+    material.normal = normalize(n + (tAxis * bump.x + bAxis * bump.y) * (1.0 - 0.9 * pool));
+    material.metallic = max(railMetal * 0.85, manhole * 0.55);
+    material.roughness = mix(
+      mix(0.80 - 0.20 * polish - 0.16 * paint - 0.22 * tar, 0.28, max(railMetal, manhole * 0.6)),
+      0.24,
+      film
+    ) - pool * 0.15;
+    material.specular = mix(0.55, 0.92, max(film, railMetal));
+    material.base_color = vec4(color * (1.0 - 0.48 * wet), 1.0);
+  }
+}

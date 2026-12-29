@@ -1,0 +1,357 @@
+material {
+  name: "Ground",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: vec4, name: tile, default: [0, 0, 1024, 513] },
+    { type: vec4, name: lift, default: [0.025, -60, 6, 0] },
+    { type: vec4, name: world_km, default: [0, 0, 1, 0] },
+    { type: float, name: detail, default: 1 },
+    { type: float, name: wetness, default: 0 },
+    { type: vec4, name: hole_a, default: [0, 0, 0, 0] },
+    { type: vec4, name: hole_b, default: [0, 0, 0, 0] },
+    { type: sampler2d, name: relief_v, stage: vertex, hint: default_black },
+    { type: sampler2d, name: land, hint: default_white },
+    { type: sampler2d, name: classes, hint: default_black },
+    { type: sampler2d, name: verge, hint: default_normal },
+    { type: sampler2d, name: scrub, hint: default_white },
+    { type: sampler2d, name: rock_col, hint: default_white },
+    { type: sampler2d, name: rock_nor, hint: default_normal },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    // tile = origin x, origin z, size, samples per side. lift = metres per
+    // step, lowest height, skirt depth. The patch is flat: y is 1 on top, 0 on
+    // the skirt that hides seams between levels of detail.
+    highp vec4 t = material_params.tile;
+    highp vec2 at = (vertex.world_position.xz - t.xy) / t.z * (t.w - 1.0);
+    vec4 r = textureLod(relief_v, (floor(at + 0.5) + 0.5) / t.w, 0.0);
+    highp float h = (floor(r.r * 255.0 + 0.5) * 256.0 + floor(r.g * 255.0 + 0.5)) * material_params.lift.x + material_params.lift.y;
+    vertex.world_position.y = h - (1.0 - step(0.5, vertex.position.y)) * material_params.lift.z;
+    vec2 n = r.ba * 2.0 - 1.0;
+    vertex.world_normal = normalize(vec3(n.x, sqrt(max(0.02, 1.0 - dot(n, n))), n.y));
+  }
+}
+
+fragment {
+  // Each quarter has a wraparound gutter. Take derivatives before wrapping,
+  // including where neighbouring pixels select different materials.
+  vec3 Layer(highp vec2 at, vec2 corner, vec2 dx, vec2 dy) {
+    vec2 uv = corner + 0.03125 + fract(at) * 0.4375;
+    return textureGrad(verge, uv, dx * 0.4375, dy * 0.4375).rgb - 0.5;
+  }
+
+  float BlendHeight(float weight, float delta) {
+    return smoothstep(0.04, 0.96, weight + delta * weight * (1.0 - weight) * 3.0);
+  }
+
+  float Band(float v, float a, float b, float fade) {
+    return smoothstep(a - fade, a, v) * (1.0 - smoothstep(b, b + fade, v));
+  }
+
+  // RGB is a photo of the cliff. Use its relative relief, without the
+  // original orange cast. Two projections at different scales break up strata.
+  float Strata(highp vec3 p, vec3 w, vec3 dx, vec3 dy) {
+    vec3 texel = textureGrad(rock_col, p.zy, dx.zy, dy.zy).rgb * w.x +
+                 textureGrad(rock_col, p.xz, dx.xz, dy.xz).rgb * w.y +
+                 textureGrad(rock_col, p.xy, dx.xy, dy.xy).rgb * w.z;
+    return dot(texel, vec3(0.78, 1.34, 0.41));
+  }
+
+  void Surface(inout MaterialInputs material) {
+    highp vec3 p = GetWorldPosition();
+    highp vec4 t = material_params.tile;
+    highp vec2 uv = (p.xz - t.xy) / t.z;
+    // A tunnel mouth is cut out of the hillside: xz of both ends.
+    if (material_params.lift.w > 0.5) {
+      highp vec2 a = material_params.hole_a.xy, d = material_params.hole_a.zw - a;
+      highp float k = clamp(dot(p.xz - a, d) / max(dot(d, d), 1.0), 0.0, 1.0);
+      float y = p.y - mix(material_params.hole_b.x, material_params.hole_b.y, k);
+      // Nothing may lie on the pavement. Low ground beside it stays, or there
+      // are holes at the foot of the portal.
+      highp float off = length(p.xz - a - d * k), wide = material_params.hole_b.z;
+      if (off < wide && y > (off < wide - 1.7 ? -0.04 : 0.24) && y < material_params.hole_b.w) discard;
+    }
+
+    // Exact continuous world coordinates in kilometres (matches lib/world/regions.dart).
+    highp vec2 wkm = material_params.world_km.xy + (p.xz - t.xy) * 0.001;
+    float wx = wkm.x, wz = wkm.y;
+
+    float tMarinSf = smoothstep(-184.7, -181.9, wz);
+    float tSfSm    = smoothstep(-171.5, -166.5, wz);
+    float tSmSc    = smoothstep(-100.5,  -94.5, wz);
+    float tScMb    = smoothstep( -89.0,  -84.0, wz);
+    float tMbMc    = smoothstep( -54.5,  -49.5, wz);
+    float tMcBs    = smoothstep( -37.0,  -32.0, wz);
+    float tBsSs    = smoothstep(  36.5,   42.5, wz);
+
+    float wMarin   = 1.0 - tMarinSf;
+    float wSf      = tMarinSf * (1.0 - tSfSm);
+    float wSm      = tSfSm * (1.0 - tSmSc);
+    float wSc      = tSmSc * (1.0 - tScMb);
+    float wMb      = tScMb * (1.0 - tMbMc);
+    float wMc      = tMbMc * (1.0 - tMcBs);
+    float wBs      = tMcBs * (1.0 - tBsSs);
+    float wSs      = tBsSs;
+
+    float wGgp     = Band(wz, -182.3, -179.3, 0.9);
+    float wSfLawn  = Band(wz, -183.2, -172.0, 1.2);
+    float wHmb     = Band(wz, -150.6, -142.5, 1.8);
+    float wSmFarm  = Band(wz, -151.5, -114.5, 2.8) * (1.0 - smoothstep(95.0, 160.0, p.y));
+    float wDunes   = Band(wz,  -64.0,  -52.0, 2.8);
+    float wRedwood = Band(wz,  -15.8,   -9.6, 1.8) * (1.0 - smoothstep(330.0, 490.0, p.y)) * smoothstep(103.0, 105.2, wx);
+
+    vec3 n = GetWorldNormal();
+    n *= n.y < 0.0 ? -1.0 : 1.0;
+    float dist = length(v_viewvector);
+    float detail = material_params.detail;
+    float close = detail * (1.0 - smoothstep(105.0, 190.0, dist));
+    float micro = detail * (1.0 - smoothstep(26.0, 88.0, dist));
+
+    // Whole repeats in 1024 m so nothing slides on a floating-origin rebase.
+    highp vec2 q = p.xz / 1024.0;
+    vec3 cover = texture(scrub, q * 8.0).rgb - 0.5;
+    vec3 broad = texture(scrub, mat2(3.0, 2.0, -2.0, 3.0) * q).rgb - 0.5;
+    float variation = cover.g + 0.75 * broad.g + 0.30 * cover.b;
+    highp vec2 at = uv + (cover.gb * 4.0 + broad.gb * 3.0) / t.z;
+    vec4 mask = texture(classes, at) * detail * (1.0 - smoothstep(700.0, 1200.0, dist));
+
+    // Within 85 m, push aerial photo to a coarse mip so blurry photo pixels
+    // never show up close; high-frequency multi-scale textures carry all detail.
+    float closeMip = mix(4.0, 2.6, smoothstep(55.0, 120.0, dist));
+    float level = max(detail * closeMip, log2(max(1.0, dist * 0.0015)));
+    vec3 photo = textureLod(land, at, level).rgb;
+    float light = dot(photo, vec3(0.33, 0.53, 0.14));
+    float green = smoothstep(-0.04, 0.085, photo.g - photo.r);
+    float thicket = max(mask.b, 1.0 - smoothstep(0.19, 0.42, light));
+
+    // Regional late-spring dryness shift: lush SF lawns, Half Moon Bay gardens,
+    // San Mateo farms & Big Sur redwoods; warm golden San Simeon savanna.
+    float regionDry = -0.34 * wSfLawn - 0.16 * wGgp - 0.30 * wHmb - 0.28 * wRedwood
+                      - 0.14 * wSmFarm - 0.06 * wMc + 0.30 * wSs + 0.14 * wDunes;
+    float dry = clamp(0.66 - 0.78 * green + 0.88 * (light - 0.38) + 0.70 * variation + regionDry, 0.0, 1.0);
+    // Suppress bare desert/grey gravel across SF lawns/lots and Half Moon Bay gardens!
+    float gardenGreen = clamp(wSfLawn * 0.58 + wHmb * 0.62, 0.0, 0.75);
+    float bare = clamp(mask.r * 0.74 + mask.g * 0.74 + 0.32 * smoothstep(0.47, 0.74, light)
+                     + 0.18 * (1.0 - green) + variation * 0.34 - thicket * 0.35 - gardenGreen, 0.0, 1.0);
+    // Coastal sand beaches + Marina/Seaside rolling sand dunes.
+    float beachSand = (1.0 - smoothstep(3.0, 7.8, p.y + variation * 2.2)) * smoothstep(0.78, 0.97, n.y);
+    float duneSand  = wDunes * smoothstep(0.82, 0.96, n.y) * (1.0 - mask.a) * (0.48 + 0.52 * bare) * (1.0 - smoothstep(42.0, 75.0, p.y));
+    float sand = clamp(max(beachSand, duneSand), 0.0, 1.0) * detail * (1.0 - mask.a);
+    float cliff = 1.0 - smoothstep(0.53, 0.83, n.y - mask.g * 0.11 + variation * 0.22);
+
+    vec3 w = n * n;
+    w *= w;
+    w /= w.x + w.y + w.z;
+
+    // Triplanar cliff rock with enhanced crisp fractures near the road.
+    vec3 rockBump = vec3(0.0);
+    float stone = 1.0;
+    vec3 rx = dFdx(p) * (83.0 / 1024.0), ry = dFdy(p) * (83.0 / 1024.0);
+    if (cliff > 0.001) {
+      highp vec3 r = p * (83.0 / 1024.0);
+      highp vec3 outcrop = p * (21.0 / 1024.0);
+      outcrop.y += 0.025 * broad.g + 0.008 * cover.g;
+      float veins = Strata(outcrop, w, rx * 0.253, ry * 0.253);
+      stone = mix(1.0, veins, 0.68);
+      if (dist < 580.0) {
+        stone *= mix(1.0, Strata(r, w, rx, ry), 0.92 * (1.0 - smoothstep(130.0, 580.0, dist)));
+        vec2 x = textureGrad(rock_nor, r.zy, rx.zy, ry.zy).rg - 0.5;
+        vec2 y = textureGrad(rock_nor, r.xz, rx.xz, ry.xz).rg - 0.5;
+        vec2 z = textureGrad(rock_nor, r.xy, rx.xy, ry.xy).rg - 0.5;
+        // Crisp second rock micro-detail octave within 85 m.
+        if (micro > 0.0) {
+          highp vec3 rm = p * (241.0 / 1024.0);
+          vec3 rmx = rx * (241.0 / 83.0), rmy = ry * (241.0 / 83.0);
+          vec2 xm = textureGrad(rock_nor, rm.zy, rmx.zy, rmy.zy).rg - 0.5;
+          vec2 ym = textureGrad(rock_nor, rm.xz, rmx.xz, rmy.xz).rg - 0.5;
+          vec2 zm = textureGrad(rock_nor, rm.xy, rmx.xy, rmy.xy).rg - 0.5;
+          x += xm * 0.65 * micro;
+          y += ym * 0.65 * micro;
+          z += zm * 0.65 * micro;
+          stone *= mix(1.0, 0.84 + 0.32 * Strata(rm, w, rmx, rmy), 0.45 * micro);
+        }
+        rockBump = (vec3(0.0, -x.y, x.x) * w.x + vec3(y.x, 0.0, -y.y) * w.y +
+                    vec3(z.x, -z.y, 0.0) * w.z) * (0.78 + close * 1.45);
+      }
+      cliff = BlendHeight(cliff, (veins - 1.0) * 0.95 + cover.b * 0.38);
+    }
+
+    // Two-octave close surface detail: mid (~4 m) + micro (~1.05 m) so no
+    // blurry pixels ever appear within 80 m of the car.
+    highp vec2 base = q * 253.0;
+    vec2 dx = dFdx(base), dy = dFdy(base);
+    highp vec2 microUv = mat2(3.0, 2.0, -2.0, 3.0) * (q * 269.0);
+    vec2 mdx = dFdx(microUv), mdy = dFdy(microUv);
+    vec3 grain = vec3(0.0);
+    if (close > 0.0 && cliff < 0.999) {
+      vec3 grass = Layer(base, vec2(0.0), dx, dy);
+      vec3 straw = Layer(base.yx * (313.0 / 253.0), vec2(0.5, 0.0), dx.yx * 1.237, dy.yx * 1.237).grb;
+      vec3 dirt = Layer(base * (193.0 / 253.0), vec2(0.0, 0.5), dx * 0.763, dy * 0.763);
+      if (micro > 0.0) {
+        vec3 mGrass = Layer(microUv, vec2(0.0), mdx, mdy);
+        vec3 mStraw = Layer(microUv.yx, vec2(0.5, 0.0), mdx.yx, mdy.yx).grb;
+        vec3 mDirt  = Layer(microUv * 0.85, vec2(0.0, 0.5), mdx * 0.85, mdy * 0.85);
+        grass = grass * 0.72 + mGrass * (0.62 * micro);
+        straw = straw * 0.72 + mStraw * (0.62 * micro);
+        dirt  = dirt  * 0.72 + mDirt  * (0.66 * micro);
+      }
+      dry = mix(dry, BlendHeight(dry, straw.b - grass.b), close);
+      grain = mix(grass, straw, dry);
+      bare = mix(bare, BlendHeight(bare, dirt.b - grain.b), close);
+      grain = mix(grain, dirt, bare);
+      if (sand > 0.0) {
+        vec3 beach = Layer(base * (101.0 / 253.0), vec2(0.5), dx * 0.399, dy * 0.399);
+        if (micro > 0.0) {
+          beach += Layer(microUv * 0.65, vec2(0.5), mdx * 0.65, mdy * 0.65) * (0.55 * micro);
+        }
+        // Fine sand: the photo's pebbles are toned down, and the wind has
+        // drawn low ripples across it above the reach of the waves.
+        float gust = sin(dot(p.xz, vec2(9.4, 4.1)) + 5.0 * cover.g + 7.0 * broad.r);
+        float dryUp = smoothstep(0.9, 1.9, p.y + 0.6 * broad.g);
+        beach *= mix(0.16, 0.30, dryUp);
+        beach.b += 0.030 * gust * dryUp * micro;
+        beach.rg += vec2(9.4, 4.1) * 0.009 * cos(asin(clamp(gust, -1.0, 1.0))) * dryUp * micro;
+        grain = mix(grain, beach, beachSand);
+        grain = mix(grain, beach * 2.2, clamp(sand - beachSand, 0.0, 1.0));
+      }
+      grain *= close;
+    }
+
+    // --- Regional late-spring palettes ---
+    vec3 greenCol =
+        vec3(0.095, 0.126, 0.052) * wMarin +
+        vec3(0.092, 0.146, 0.052) * wSf +
+        vec3(0.112, 0.158, 0.044) * wSm +
+        vec3(0.098, 0.146, 0.048) * wSc +
+        vec3(0.096, 0.152, 0.046) * wMb +
+        vec3(0.074, 0.112, 0.048) * wMc +
+        vec3(0.088, 0.132, 0.044) * wBs +
+        vec3(0.168, 0.152, 0.060) * wSs;
+    greenCol = mix(greenCol, vec3(0.075, 0.172, 0.046), max(wGgp * 0.85, wSfLawn * 0.55));
+    greenCol = mix(greenCol, vec3(0.095, 0.168, 0.048), wHmb * 0.65);
+    greenCol = mix(greenCol, vec3(0.050, 0.098, 0.036), wRedwood * 0.78);
+
+    vec3 dryCol =
+        vec3(0.215, 0.162, 0.082) * wMarin +
+        vec3(0.212, 0.174, 0.098) * wSf +
+        vec3(0.302, 0.236, 0.076) * wSm +
+        vec3(0.268, 0.205, 0.088) * wSc +
+        vec3(0.285, 0.228, 0.122) * wMb +
+        vec3(0.212, 0.156, 0.086) * wMc +
+        vec3(0.238, 0.178, 0.084) * wBs +
+        vec3(0.358, 0.262, 0.092) * wSs;
+    dryCol = mix(dryCol, vec3(0.145, 0.105, 0.054), wRedwood * 0.65);
+
+    vec3 thicketCol =
+        vec3(0.056, 0.078, 0.044) * (wMarin + wSf + wSm + wSc + wMb) +
+        vec3(0.042, 0.070, 0.038) * wMc +
+        vec3(0.050, 0.082, 0.036) * wBs +
+        vec3(0.068, 0.092, 0.040) * wSs;
+    thicketCol = mix(thicketCol, vec3(0.042, 0.068, 0.028), wRedwood * 0.7);
+
+    vec3 soilCol =
+        vec3(0.192, 0.122, 0.078) * wMarin +
+        vec3(0.165, 0.140, 0.112) * wSf +
+        vec3(0.145, 0.104, 0.068) * wSm +
+        vec3(0.178, 0.132, 0.086) * wSc +
+        vec3(0.126, 0.092, 0.062) * wMb +
+        vec3(0.164, 0.118, 0.072) * wMc +
+        vec3(0.188, 0.134, 0.084) * wBs +
+        vec3(0.252, 0.178, 0.098) * wSs;
+    // Deep cinnamon-umber redwood needle duff in Big Sur River valley.
+    soilCol = mix(soilCol, vec3(0.112, 0.062, 0.036), wRedwood * 0.85);
+    // In Half Moon Bay & SF, keep open earth warm coastal garden loam/turf rather than dead grey concrete.
+    float greyMix = (mask.a + 0.25 * mask.g) * (1.0 - 0.75 * wHmb - 0.65 * wSfLawn);
+    soilCol = mix(soilCol, vec3(0.152, 0.142, 0.126), clamp(greyMix, 0.0, 1.0));
+    soilCol = mix(soilCol, vec3(0.098, 0.132, 0.058), wHmb * mask.a * 0.65);
+
+    vec3 meadow = mix(greenCol, dryCol, dry);
+    meadow = mix(meadow, thicketCol, thicket * 0.84);
+
+    // Subtle distant agricultural crop-row patchwork on flat San Mateo terraces (Corridor A).
+    float farmZone = wSmFarm * smoothstep(0.95, 0.995, n.y)
+                   * (1.0 - sand) * smoothstep(3.5, 10.0, p.y);
+    if (farmZone > 0.01) {
+      highp vec2 parcel = floor(wkm * 7.5);
+      float h1 = fract(sin(dot(parcel, vec2(127.1, 311.7))) * 43758.5453);
+      float h2 = fract(sin(dot(parcel, vec2(269.5, 183.3))) * 43758.5453);
+      float ang = (h1 > 0.5 ? 0.22 : 1.79);
+      highp vec2 dir = vec2(cos(ang), sin(ang));
+      float rowPhase = dot(p.xz, dir) * 2.4;
+      float furrow = 0.5 + 0.5 * sin(rowPhase);
+      float furrowFade = 1.0 - smoothstep(260.0, 950.0, dist);
+      // Crop hues: artichoke silver-green, deep pumpkin/brussels green, dark strawberry mulch, flower stripes.
+      vec3 cropHue = h2 < 0.28
+          ? vec3(0.115, 0.175, 0.105)
+          : (h2 < 0.58
+              ? vec3(0.085, 0.158, 0.048)
+              : (h2 < 0.82 ? vec3(0.108, 0.148, 0.052) : vec3(0.265, 0.195, 0.068)));
+      vec3 tilled = vec3(0.108, 0.076, 0.050);
+      vec3 farmCol = mix(tilled, cropHue, mix(0.55, furrow, furrowFade));
+      float parcelMask = smoothstep(0.08, 0.20, fract(wkm.x * 7.5)) *
+                         smoothstep(0.08, 0.20, 1.0 - fract(wkm.x * 7.5)) *
+                         smoothstep(0.08, 0.20, fract(wkm.y * 7.5)) *
+                         smoothstep(0.08, 0.20, 1.0 - fract(wkm.y * 7.5));
+      meadow = mix(meadow, farmCol, farmZone * parcelMask * 0.78);
+      soilCol = mix(soilCol, tilled * (0.85 + 0.30 * furrow * furrowFade), farmZone * 0.65);
+    }
+
+    vec3 ground = mix(meadow, soilCol, bare);
+
+    // Coastal sand & Marina dune ice-plant patches.
+    vec3 sandCol = mix(vec3(0.452, 0.368, 0.248), vec3(0.415, 0.358, 0.258), wDunes);
+    if (wDunes > 0.01 && sand > 0.01) {
+      float iceMat = smoothstep(0.18, 0.42, cover.r + 0.4 * broad.g) * wDunes;
+      vec3 iceCol = mix(vec3(0.085, 0.145, 0.062), vec3(0.245, 0.088, 0.148), smoothstep(0.32, 0.50, cover.b));
+      sandCol = mix(sandCol, iceCol, iceMat * 0.72);
+    }
+    ground = mix(ground, sandCol, sand);
+    ground *= 1.0 + grain.b * (1.42 + 0.38 * micro);
+
+    // Regional geology for exposed cliffs & road cuts:
+    // Marin iron-red chert, Monterey pale granite, Big Sur dark greywacke, San Simeon warm buff.
+    vec3 rockDark =
+        vec3(0.245, 0.098, 0.064) * wMarin +
+        vec3(0.165, 0.145, 0.122) * wSf +
+        vec3(0.185, 0.155, 0.118) * wSm +
+        vec3(0.195, 0.168, 0.128) * wSc +
+        vec3(0.205, 0.182, 0.145) * wMb +
+        vec3(0.265, 0.260, 0.248) * wMc +
+        vec3(0.128, 0.124, 0.118) * wBs +
+        vec3(0.205, 0.172, 0.124) * wSs;
+    vec3 rockLit =
+        vec3(0.355, 0.145, 0.082) * wMarin +
+        vec3(0.245, 0.208, 0.165) * wSf +
+        vec3(0.278, 0.218, 0.146) * wSm +
+        vec3(0.282, 0.228, 0.162) * wSc +
+        vec3(0.295, 0.252, 0.190) * wMb +
+        vec3(0.385, 0.376, 0.354) * wMc +
+        vec3(0.232, 0.192, 0.142) * wBs +
+        vec3(0.312, 0.248, 0.168) * wSs;
+    vec3 rock = mix(rockDark, rockLit, smoothstep(0.42, 0.74, light + broad.g * 0.46));
+
+    // Broken mats of needles between banks of green sword fern.
+    float litter = wRedwood * (1.0 - sand) * smoothstep(-0.35, 0.24, 0.20 + variation - 0.6 * cover.r);
+    vec3 duff = vec3(0.116, 0.063, 0.033) * clamp(1.0 + 1.38 * grain.g + 0.72 * broad.r, 0.42, 1.58);
+    ground = mix(ground, duff, litter * 0.89);
+    vec3 color = mix(ground, rock * clamp(stone, 0.30, 2.25), cliff);
+    // Clusters of low crowns continue beyond the last modelled bush.
+    float shrub = (1.0 - sand) * (1.0 - cliff) * (1.0 - bare * 0.84) * (1.0 - wGgp * 0.8);
+    float crowns = (cover.r + 0.08) * 1.25 + (broad.r + 0.08) * 0.74;
+    color *= clamp(0.71 + 0.66 * light + 0.27 * variation + 0.31 * cover.b
+                 + shrub * crowns * (0.83 + thicket * 0.42), 0.42, 1.55);
+    n = normalize(n + mix(vec3(grain.r, 0.0, grain.g) * (1.25 + 0.35 * micro), rockBump, cliff));
+    // Rocks are wet as high as the spray goes, sand only where waves reach.
+    float wet = (1.0 - mix(smoothstep(0.8, 4.2, p.y + grain.b + cover.g),
+                           smoothstep(0.24, 0.92, p.y + 0.10 * cover.g + 0.16 * broad.g), beachSand)) * detail;
+    material.base_color = vec4(color * mix(1.0, mix(0.42, 0.50, beachSand), wet) * mix(1.0, 0.62, material_params.wetness), 1.0);
+    material.normal = n;
+    n = normalize(mix(n, GetWorldNormal(), wet * beachSand * 0.86));
+    material.normal = n;
+    material.roughness = mix(mix(0.94, mix(0.32, 0.13, beachSand), wet), 0.45, material_params.wetness * 0.8);
+    material.specular = mix(0.40, 1.0, wet);
+  }
+}

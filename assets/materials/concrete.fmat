@@ -1,0 +1,98 @@
+material {
+  name: "Concrete",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: float, name: tone, default: 1 },
+    { type: float, name: wetness, default: 0 },
+    { type: sampler2d, name: concrete_col, hint: default_white },
+    { type: sampler2d, name: concrete_nor, hint: default_normal },
+  ],
+}
+
+fragment {
+  float Groove(float d, float r, float pixel) {
+    return clamp((r + pixel - abs(d)) / (2.0 * pixel), 0.0, min(1.0, r / pixel));
+  }
+
+  void Surface(inout MaterialInputs material) {
+    highp vec3 p = GetWorldPosition();
+    highp vec2 uv = GetUV0();
+    vec2 aa = max(fwidth(uv) * 0.55, vec2(0.002));
+    vec3 n = GetWorldNormal();
+    float mean = textureLod(concrete_col, vec2(0.5), 9.0).g;
+    float wet = material_params.wetness;
+    float close = 1.0 - smoothstep(22.0, 85.0, length(v_viewvector));
+
+    // The instanced hardware shares the concrete maps. UV1.x differentiates
+    // plain fittings, split wood, and the two-sided galvanized sheet.
+    if (material_params.tone < 0.0) {
+      float part = GetUV1().x;
+      vec3 color = GetVertexColor().rgb;
+      if (part > 1.5) {
+        float zinc = texture(concrete_col, uv * 0.53).g / mean - 1.0;
+        float lip = mod(uv.y, 3.81);
+        float grime = 1.0 - smoothstep(0.47, 0.6, uv.x + zinc * 0.24);
+        float oxide = smoothstep(0.12, 0.29, -zinc + grime * 0.1);
+        float hole = length(vec2(uv.x - 0.64, mod(uv.y, 1.905) - 0.56));
+        float bolt = Groove(hole, 0.022, max(aa.x, aa.y));
+        color = mix(vec3(0.345, 0.365, 0.37), vec3(0.146, 0.082, 0.043), oxide);
+        color *= 1.0 + clamp(zinc * 1.94, -0.5, 0.45) - 0.26 * grime;
+        color *= 1.0 - 0.49 * Groove(lip - 0.17, 0.011, aa.y) - 0.63 * bolt;
+        material.metallic = 0.48 - oxide * 0.3;
+        material.roughness = 0.48 + 0.23 * grime;
+      } else {
+        // Grain follows the pole all the way around, dark creosote at its foot.
+        float fleck = texture(concrete_col, uv.yx * vec2(1.0, 0.064)).g / mean - 1.0;
+        float split = texture(concrete_col, uv.yx * vec2(3.0, 0.029) + 0.27).g / mean - 1.0;
+        float dark = smoothstep(0.05, 0.19, -split - 0.55 * fleck);
+        float foot = 1.0 - smoothstep(0.55, 1.15, uv.x + fleck * 1.6);
+        float band = Groove(uv.x - 2.12, 0.025, aa.x);
+        vec3 wood = mix(vec3(0.19, 0.122, 0.069), vec3(0.26, 0.222, 0.17), 0.54 + fleck);
+        wood *= clamp(1.0 + 2.8 * fleck + 1.9 * split - dark * 0.46, 0.19, 1.68);
+        wood *= (1.0 - 0.57 * foot) * (1.0 - 0.65 * band);
+        color = mix(color, wood, part);
+        material.roughness = 0.84;
+      }
+      material.base_color = vec4(color, 1.0);
+    } else {
+      // Slabs and median have road-relative UVs. Bridge and tunnel concrete
+      // keeps the existing world-space projection.
+      bool walk = material_params.tone < 0.5;
+      bool median = !walk && GetUV1().x > 0.5;
+      vec3 w = pow(abs(n), vec3(6.0));
+      w /= w.x + w.y + w.z;
+      float c = texture(concrete_col, p.zy * 0.24).g * w.x + texture(concrete_col, p.xz * 0.24).g * w.y + texture(concrete_col, p.xy * 0.24).g * w.z;
+      float grain = clamp(1.0 + 2.6 * (c / mean - 1.0), 0.48, 1.55);
+      float side = median ? uv.y : p.x + p.z;
+      float streak = texture(concrete_col, vec2(side * 0.24, p.y * 0.012)).g / mean - 1.0;
+      float stain = clamp(1.0 + streak * 3.2 * (1.0 - w.y), 0.49, 1.18);
+      vec3 color = vec3(0.374, 0.343, 0.294);
+      if (walk) {
+        // Separate kerbstones and tooled edges on the poured slabs.
+        float kerb = 1.0 - smoothstep(0.18 - aa.x, 0.18 + aa.x, uv.x);
+        float transverse = mix(abs(mod(uv.y, 1.5) - 0.75), abs(mod(uv.y, 4.0) - 2.0), kerb);
+        float longJoint = min(abs(uv.x - 0.18), abs(uv.x - 1.54));
+        float seam = max(Groove(transverse, 0.012, aa.y), Groove(longJoint, 0.012, aa.x));
+        float tool = max(Groove(transverse, 0.047, aa.y), Groove(longJoint, 0.046, aa.x));
+        highp float slab = floor((uv.y + 0.75) / 1.5) + step(1.54, uv.x) * 0.27;
+        float block = fract(slab * fract(slab * 0.14159));
+        color = mix(vec3(0.215, 0.201, 0.177), vec3(0.276, 0.261, 0.227), block);
+        color = mix(color, vec3(0.335, 0.322, 0.289), kerb);
+        color *= 1.0 + close * (0.13 * tool - 0.83 * seam);
+        color *= 1.0 - 0.29 * smoothstep(2.62, 2.94, uv.x + streak);
+      }
+      if (median) {
+        float edge = Groove(mod(uv.y, 4.0) - 2.0, 0.018, aa.y);
+        float dirt = 1.0 - smoothstep(0.08, 0.55, uv.x + streak * 1.1);
+        color *= 1.0 - 0.47 * dirt - 0.39 * edge * close;
+      }
+      vec2 t = texture(concrete_nor, p.zy * 0.24).xy * w.x + texture(concrete_nor, p.xz * 0.24).xy * w.y + texture(concrete_nor, p.xy * 0.24).xy * w.z;
+      t = t * 2.0 - 1.0;
+      material.base_color = vec4(color * mix(1.0, 0.62, wet) * grain * stain, 1.0);
+      material.normal = normalize(n + (vec3(0.0, t.y, t.x) * w.x + vec3(t.x, 0.0, t.y) * w.y + vec3(t.x, t.y, 0.0) * w.z) * 0.48 * close);
+      material.roughness = 0.9 - wet * 0.5;
+      material.specular = 0.6;
+    }
+  }
+}

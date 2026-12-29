@@ -1,0 +1,194 @@
+material {
+  name: "Facade",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: float, name: night, default: 0 },
+    { type: sampler2d, name: joinery, stage: vertex, hint: default_white },
+    { type: sampler2d, name: siding, hint: default_white },
+    { type: sampler2d, name: lettering, hint: default_white },
+    { type: sampler2d, name: elevations, hint: default_white },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    if (vertex.uv1.x >= 32.0) {
+      highp vec3 root = vertex.model_transform[3].xyz;
+      float range = distance(root,vertex.camera_position);
+      float depth = 1.0 - smoothstep(44.0,68.0,range);
+      // The instance alpha carries the row and its fractional room seed.
+      // One row holds 32 quads, six RGBA texels per face (see PartAtlas).
+      highp float index = vertex.color.a * 128.0;
+      highp vec2 st = vec2((vertex.uv1.x-32.0)*6.0+0.5,floor(index)+0.5);
+      highp vec2 texel = vec2(1.0/192.0,1.0/128.0);
+      vec4 info = textureLod(joinery,(st+vec2(4.0,0.0))*texel,0.0);
+      if (depth <= 0.0 || info.w < 1.0) {
+        vertex.world_position = root;
+      } else {
+        float corner = mix(vertex.uv.x,3.0-vertex.uv.x,vertex.uv.y);
+        vec3 p = textureLod(joinery,(st+vec2(corner,0.0))*texel,0.0).xyz;
+        vec4 ink = textureLod(joinery,(st+vec2(5.0,0.0))*texel,0.0);
+        // Frames retract into the corresponding print. Freestanding
+        // objects shrink into their foot, well inside the streaming radius.
+        if (ink.w > 0.5) p.z = mix(-0.018,p.z,depth);
+        else p *= depth;
+        vertex.world_position = (vertex.model_transform * vec4(p,1.0)).xyz;
+        vec3 u = vertex.model_transform[0].xyz;
+        vec3 v = vertex.model_transform[1].xyz;
+        vec3 w = vertex.model_transform[2].xyz;
+        vertex.world_normal = normalize(u*(info.x/dot(u,u)) +
+            v*(info.y/dot(v,v)) + w*(info.z/dot(w,w)));
+        vertex.color = vec4(vertex.color.rgb * ink.rgb,fract(index));
+        vertex.uv1 = vec2(info.w,0.0);
+      }
+    }
+  }
+}
+
+fragment {
+  vec2 Cell(float index, vec2 uv) {
+    vec2 tile = vec2(mod(index,4.0), floor(index * 0.25));
+    return (tile + clamp(uv,vec2(0.009),vec2(0.991))) * 0.25;
+  }
+
+  void Surface(inout MaterialInputs material) {
+    vec4 paint = GetVertexColor();
+    vec2 uv = GetUV0();
+    vec2 meta = GetUV1();
+    float kind = floor(meta.x + 0.5);
+    float dist = length(v_viewvector);
+    float relief = 1.0 - smoothstep(310.0,400.0,dist);
+    float close = 1.0 - smoothstep(37.0,68.0,dist);
+    float night = material_params.night;
+    vec3 n = GetWorldNormal();
+    vec3 eye = normalize(v_viewvector);
+    float facing = max(0.16,dot(n,eye));
+    vec2 slope = vec2(dot(eye.xz,vec2(n.z,-n.x)),eye.y) / facing;
+    highp vec3 pos = GetWorldPosition();
+    vec3 base = paint.rgb;
+    float room = paint.a;
+    float glass = 0.0;
+    bool shop = kind == 34.0;
+    vec3 light = vec3(0.0);
+    vec2 pane = uv;
+
+    if (kind < 10.5 || kind == 36.0 || kind == 38.0) {
+      float finish = kind == 36.0 ? 8.0 : kind == 38.0 ? 4.0 : kind;
+      highp vec2 metres = abs(n.y)>0.41 ? pos.xz :
+          vec2(dot(pos.xz,vec2(n.z,-n.x)),pos.y);
+      // The floating origin shifts in integral tile lengths.
+      vec3 tile = textureLod(siding,Cell(finish,fract(metres*0.25)),
+          clamp(log2(max(1.0,dist*0.046)),0.0,5.0)).rgb;
+      float fade = kind == 38.0 ? .94 : paint.a;
+      // Blue is rain channel noise with long vertical correlation. The
+      // darkest deposits collect at grade and below each sill.
+      float wet = tile.g*0.47 + tile.b*0.53;
+      base *= mix(1.0,0.23+tile.r*0.94,relief);
+      base = mix(base,vec3(0.56,0.53,0.475),fade*tile.g*0.21);
+      float grime = 0.34*tile.g*tile.g + 0.105*tile.b;
+      if (abs(n.y)>0.41) {
+        grime += 0.1+0.48*wet*wet;
+      } else if (meta.y < 16.0) {
+        grime += (0.19+0.36*wet)*(1.0-smoothstep(-0.03,0.24,uv.y+4.0*(meta.x-kind)));
+      }
+      base *= 1.0-min(0.82,grime*fade)*relief;
+      if (kind == 9.0) glass = 0.53;
+      if (meta.y >= 1.0 || meta.y == -1.0) {
+        float slot = mod(floor(meta.y),16.0)-1.0;
+        room = fract(meta.y);
+        if (meta.y == -1.0) {
+          slot=1.0;
+          pane=(fract(uv)-vec2(0.5,0.52))*vec2(2.05,1.98)+0.5;
+          room=fract(dot(floor(uv),vec2(0.317,0.603))+paint.a);
+        }
+        // The small instances don't cast into the driving shadow map.
+        // Bake the reveal contact shade into the cell under the sill.
+        vec2 boxDist=abs(pane-vec2(0.51,0.47))-vec2(0.5);
+        float edgeShade=1.0-smoothstep(0.0,0.058,max(boxDist.x,boxDist.y));
+        float drip = 1.0-smoothstep(0.01,0.15,abs(abs(pane.x-0.5)-0.453));
+        float streak = step(pane.y,0.0)*smoothstep(-0.39,0.0,pane.y);
+        base*=1.0-(0.31*edgeShade + fade*streak*(.09+drip*.52)*tile.b)*relief;
+        if (max(abs(pane.x-0.5),abs(pane.y-0.5)) <= 0.5) {
+          float lod=clamp(log2(max(1.0,dist*0.052)),0.0,5.0);
+          vec2 st=vec2(pane.x,1.0-pane.y);
+          vec3 print=textureLod(elevations,Cell(slot,st),lod).rgb;
+          if (dist<400.0 && (dist>45.0 || meta.y<0.0)) {
+            st+=vec2(-slope.x,slope.y)*(0.13-print.b)*0.085*relief;
+            print=textureLod(elevations,Cell(slot,st),lod).rgb;
+          }
+          vec3 trim=mix(vec3(0.43,0.41,0.37),vec3(0.79,0.766,0.71),room);
+          float mask=smoothstep(0.0,0.012,print.b);
+          if(slot==8.0){
+            float show=smoothstep(37.0,49.0,dist);
+            mask*=show;
+            print.g*=show;
+          }
+          base=mix(base,trim*print.r*print.r,mask);
+          glass=print.g;
+          shop=slot==3.0;
+        }
+      }
+    } else if (kind==33.0 || shop) {
+      glass=1.0;
+    } else if (kind==35.0) {
+      base*=mix(vec3(0.047,0.125,0.126),vec3(0.36,0.125,0.064),room);
+    } else if(kind==37.0) {
+      base=vec3(0.062,0.082,0.087);
+    } else if (kind==24.0) {
+      // Broom-finished concrete divided into expansion bays. Project in
+      // metres so the texture survives diagonal and tapered frontages.
+      vec3 aggregate=textureLod(siding,Cell(0.0,fract(pos.xz*.25)),
+          clamp(log2(max(1.0,dist*.046)),0.0,5.0)).rgb;
+      vec2 inset=abs(fract(uv)-.5);
+      float seam=smoothstep(.488,.499,max(inset.x,inset.y));
+      base*=.72+.27*aggregate.r+.16*(aggregate.g-.5)-.21*seam*close
+          -.18*(1.0-smoothstep(0.0,1.25,uv.y));
+    } else if (kind==22.0 || kind==23.0) {
+      // Three ink masks per cell. The 432 x 80 px source has a clear
+      // margin so successive mip levels keep each word separate.
+      highp float id=floor(meta.y+0.5);
+      highp float slot=floor(id/3.0);
+      float channel=id-slot*3.0;
+      highp vec2 st=vec2(mod(slot,6.0),floor(slot/6.0))+vec2(uv.x,1.0-uv.y);
+      float lod=clamp(log2(max(1.0,dist*.092)),0.0,4.0);
+      vec3 mask=textureLod(lettering,st/vec2(6.0,15.0),lod).rgb;
+      float text=channel<0.5 ? mask.r : channel<1.5 ? mask.g : mask.b;
+      float paper=step(.24,dot(base,vec3(.25,.63,.12)));
+      vec3 ink=mix(vec3(.97,.86,.63),vec3(.025,.046,.049),paper);
+      base=mix(base,ink,text);
+      if (kind==22.0) light=mix(ink*text,base*.38,paper)*night*.62;
+    }
+
+    if (glass>0.0) {
+      float upper=smoothstep(0.06,0.94,pane.y+room*0.19);
+      vec3 sky=mix(vec3(0.016,0.026,0.035),vec3(0.154,0.217,0.251),upper);
+      sky*=(0.45+0.62*room)*(1.0-night*0.91);
+      sky+=vec3(0.10,0.13,0.14)*(1.0-facing)*(1.0-night);
+      sky*=0.75+0.25*smoothstep(0.02,0.18,min(pane.x,1.0-pane.x));
+      vec2 inside=pane-slope*(shop?0.11:0.072)*close;
+      float curtain=smoothstep(0.23,0.49,abs(inside.x-0.5))*step(room,0.55);
+      float blind=smoothstep(1.29-room,1.33-room,inside.y)*step(0.71,room);
+      float linen=shop?0.0:max(blind,curtain);
+      linen*=0.83+0.10*cos(inside.x*88.0)*close+0.065*blind*cos(inside.y*157.0)*close;
+      vec3 shade=mix(sky,vec3(0.31,0.293,0.27)*(1.0-night*0.83),linen);
+      if(shop) {
+        float display=floor(room*6.0);
+        vec2 view=vec2(inside.x,1.0-inside.y);
+        vec3 decor=textureLod(siding,Cell(10.0+display,view),
+             clamp(log2(max(1.0,dist*.056)),0.0,5.0)).rgb;
+        float glow=step(.51,room);
+        vec3 bulb=vec3(1.0,.68,.29)*smoothstep(.87,.98,decor.r);
+        light=(bulb+decor*glow*night*.86)*glass*relief;
+        shade=mix(sky,decor*decor*(1.0-.7*night),(.44+.33*close)*relief);
+      }
+      base=mix(base,shade,glass);
+      float lamp=shop?0.0:step(0.53,fract(room*7.13));
+      float warmth=lamp*night*glass*(0.24+0.56*room)*(1.0-linen*0.45);
+      light+=vec3(1.36,0.69,0.28)*warmth*(0.64+0.36*upper);
+    }
+    material.emissive=light;
+    material.base_color=vec4(base,1.0);
+    material.roughness=0.87-0.61*glass;
+  }
+}

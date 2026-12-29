@@ -1,0 +1,229 @@
+import 'dart:math' as math;
+
+import 'package:flutter_scene/scene.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import '../../core/contracts.dart';
+import '../../core/features.dart';
+import 'geometry.dart';
+import 'placement.dart';
+
+/// Height at which the arch springs from the walls.
+const _spring = 2.8;
+
+/// Middle of the bore across the road, half its width, and the rise of the
+/// arch. The cut through the hill has to fit around the same section.
+({double centre, double radius, double rise, bool pair}) tunnelBore(
+  RoadRange tunnel,
+  RoadModel road,
+) {
+  final mid = road.at((tunnel.start + tunnel.end) / 2);
+  final pair = tunnel.name.toLowerCase().contains('lantos');
+  final shift = tunnel is RoadTunnel ? tunnel.centreOffset : 0.0;
+  final radius = (mid.edge(1) - mid.edge(-1)) * .5 + shift.abs() + 1.07;
+  return (
+    centre: (mid.edge(-1) + mid.edge(1)) * .5 + shift,
+    radius: radius,
+    rise: math.max(3.3, radius * (pair ? .77 : .57)),
+    pair: pair,
+  );
+}
+
+/// Metres from the road to the top of the lining.
+double tunnelCeiling(RoadRange tunnel, RoadModel road) =>
+    _spring + tunnelBore(tunnel, road).rise;
+
+/// A horseshoe section with vertical walls down to the raised walk.
+Iterable<void> buildTunnel(
+  RoadRange tunnel,
+  RoadModel road,
+  double a,
+  double b,
+  V3 origin,
+  Node into,
+  Material concrete,
+  Material lining,
+  Copies copies,
+  Mesh light,
+) sync* {
+  final lo = math.max(a, tunnel.start), hi = math.min(b, tunnel.end);
+  final (:centre, :radius, :rise, :pair) = tunnelBore(tunnel, road);
+  const spring = _spring, steps = 18;
+  for (final offset in [centre, if (pair) centre - 2 * radius - 3]) {
+    V3 point(RoadPoint p, double x, double y) =>
+        p.atOffset(offset + x, y) - origin;
+    V3 arch(RoadPoint p, int i, [double extra = 0]) {
+      final t = math.pi * i / steps;
+      return point(
+        p,
+        -(radius + extra) * math.cos(t),
+        spring + (rise + extra) * math.sin(t),
+      );
+    }
+
+    // The northbound bore is parallel when only the southbound line is
+    // available. The road surface itself belongs to the road builder.
+    var shell = Blocks(painted: true, capacity: 4096);
+    var walk = Blocks(capacity: 1024);
+    for (var s = lo; s < hi;) {
+      final e = math.min(hi, s + 4), p = road.at(s), q = road.at(e);
+      final ambient =
+          1 -
+          .68 * (math.min(s - tunnel.start, tunnel.end - s) / 34).clamp(0, 1);
+      void paint(int rgb) {
+        final c = linearColor(rgb);
+        shell.color = vm.Vector4(
+          c.x * ambient,
+          c.y * ambient,
+          c.z * ambient,
+          1,
+        );
+      }
+
+      void strip(V3 x, V3 y, V3 u, V3 v) {
+        shell.quad(x, u, v, y);
+      }
+
+      V3 inward(int i) {
+        final t = math.pi * i / steps;
+        return (p.right * (math.cos(t) / radius) - up * (math.sin(t) / rise))
+            .unit;
+      }
+
+      for (var i = 0; i < steps; i++) {
+        paint(i == 3 || i == 14 ? 0x52504c : 0x797672);
+        shell.quad(
+          arch(p, i),
+          arch(q, i),
+          arch(q, i + 1),
+          arch(p, i + 1),
+          lowerNormal: inward(i),
+          upperNormal: inward(i + 1),
+        );
+      }
+      for (final side in [-1, 1]) {
+        final x = side * radius;
+        void stripe(double bottom, double top, int rgb) {
+          paint(rgb);
+          final y0 = side < 0 ? bottom : top, y1 = side < 0 ? top : bottom;
+          strip(
+            point(p, x, y0),
+            point(p, x, y1),
+            point(q, x, y0),
+            point(q, x, y1),
+          );
+        }
+
+        stripe(-.32, .55, 0x716f67);
+        stripe(.55, 1.04, 0xc6c1af);
+        stripe(1.04, 1.21, pair ? 0x527c80 : 0x947652);
+        stripe(1.21, 2.57, 0xded9c8);
+        stripe(2.57, spring, 0x858379);
+        final k = x - side * .51;
+        walk.beam(
+          point(p, k, 0),
+          point(q, k, 0),
+          p.right,
+          q.right,
+          .496,
+          -.16,
+          .205,
+          start: s == tunnel.start,
+          end: e == tunnel.end,
+        );
+      }
+      s = e;
+      yield null;
+      if (shell.vertices >= 3800 || s == hi) {
+        yield null;
+        attach(into, shell, lining, 'Tunnel lining');
+        shell = Blocks(painted: true, capacity: 4096);
+        yield null;
+        attach(into, walk, concrete, 'Walkway');
+        walk = Blocks(capacity: 1024);
+        yield null;
+      }
+    }
+    for (final s in stations(lo, hi, 6, tunnel.start + 3)) {
+      final p = road.at(s);
+      for (final sign in [-1, 1]) {
+        copies.put(
+          light,
+          point(p, radius * .55 * sign, spring + rise * .835 - .19),
+          p.right,
+        );
+      }
+    }
+    yield null;
+    for (final entry in [true, false]) {
+      if (entry ? lo != tunnel.start : hi != tunnel.end) continue;
+      final p = road.at(entry ? tunnel.start : tunnel.end);
+      final sign = entry ? 1.0 : -1.0;
+      final r = p.right * sign, f = p.forward * sign;
+      final m = Blocks();
+      final top = spring + rise + (pair ? 1.44 : 2.05);
+      void face(V3 x, V3 y, V3 u, V3 v) {
+        if (entry) {
+          m.quad(x, y, u, v);
+        } else {
+          m.quad(v, u, y, x);
+        }
+      }
+
+      for (var i = 0; i < steps; i++) {
+        final x = arch(p, i),
+            y = arch(p, i + 1),
+            u = arch(p, i, .47),
+            v = arch(p, i + 1, .47);
+        V3 crown(V3 k) => k + up * (top - (k - point(p, 0, 0)).dot(up));
+        face(x - f * .29, y - f * .29, v - f * .29, u - f * .29);
+        face(x, y, y - f * .29, x - f * .29);
+        face(u - f * .29, v - f * .29, v, u);
+        face(u, v, crown(v), crown(u));
+      }
+      for (final side in [-1, 1]) {
+        m.post(
+          point(p, side * (radius + .235), -.64) - f * .1,
+          r,
+          f,
+          .47,
+          spring + .64,
+          .38,
+        );
+        m.post(
+          point(p, side * (radius + .955), -.74) + f * .39,
+          r,
+          f,
+          .97,
+          top + .74,
+          .78,
+        );
+        if (!pair) {
+          m.post(
+            point(p, side * (radius + 1.33), -.46),
+            r,
+            f,
+            1.16,
+            top + .94,
+            1.4,
+            flare: 1.25,
+          );
+        }
+      }
+      m.post(point(p, 0, top - .04), r, f, 2 * radius + 2.94, .32, 1.18);
+      m.post(point(p, 0, top - .51), r, f, 2 * radius + 2.87, .16, .53);
+      if (pair && offset == centre) {
+        m.post(
+          point(p, -radius - 1.5, -.2) + f * .24,
+          r,
+          f,
+          .34,
+          top + .57,
+          1.06,
+        );
+      }
+      attach(into, m, concrete, 'Headwall');
+      yield null;
+    }
+  }
+}

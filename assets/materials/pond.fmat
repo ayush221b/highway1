@@ -1,0 +1,25 @@
+material {
+  name: "Pond",
+  shading_model: lit,
+  depth_write: true,
+  parameters: [
+    { type: float, name: time, default: 0 },
+    { type: sampler2d, name: waves, hint: default_white },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    // Metres across the tile. The ripples repeat a whole number of times in
+    // 1024 m, so ponds that cross into the next tile have no seam.
+    vec2 q = GetUV0() / 1024.0;
+    float t = material_params.time, dist = length(v_viewvector);
+    vec2 a = texture(waves, q * 9.0 + vec2(-0.006, -0.004) * t).rg - 0.5;
+    vec2 b = texture(waves, mat2(36.0, 19.0, -19.0, 36.0) * q + 0.018 * a + vec2(-0.012, 0.017) * t).rg - 0.5;
+    vec2 slope = a * 0.085 + b * 0.105 * (1.0 - smoothstep(30.0, 300.0, dist));
+    material.base_color = vec4(GetVertexColor().rgb, 1.0);
+    material.normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+    material.roughness = mix(0.16, 0.34, smoothstep(60.0, 1500.0, dist));
+    material.specular = 0.47;
+  }
+}

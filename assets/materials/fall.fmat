@@ -1,0 +1,40 @@
+material {
+  name: "Fall",
+  shading_model: unlit,
+  blending: alpha,
+  depth_write: false,
+  culling: none,
+  parameters: [
+    { type: float, name: time, default: 0 },
+    { type: float, name: light, default: 1 },
+  ],
+}
+
+fragment {
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+
+  // u runs across the sheet, v is seconds since the water left the lip, so
+  // the threads stretch as they speed up. Vertex alpha 0 marks the mist.
+  void Surface(inout MaterialInputs material) {
+    vec2 uv = GetUV0();
+    float time = material_params.time;
+    float fallen = uv.y - time;
+    float edge = smoothstep(0.0, 0.22, uv.x) * (1.0 - smoothstep(0.78, 1.0, uv.x));
+    float threads = noise(vec2(uv.x * 17.0, fallen * 5.0)) * 0.6 +
+                    noise(vec2(uv.x * 39.0, fallen * 11.0)) * 0.4;
+    float water = edge * smoothstep(0.24, 0.74, threads + 0.16) * (0.94 - 0.16 * uv.y);
+    vec2 c = uv * 2.0 - 1.0;
+    float puff = noise(vec2(uv.x * 3.0 + time * 0.21, uv.y * 3.0 + time * 0.34)) * 0.6 +
+                 noise(vec2(uv.x * 7.0 - time * 0.3, uv.y * 6.0 + time * 0.7)) * 0.4;
+    float mist = max(0.0, 1.0 - dot(c, c)) * puff * 0.55;
+    float sheet = step(0.5, GetVertexColor().a);
+    float alpha = mix(mist, water, sheet);
+    material.base_color = vec4(vec3(0.93, 0.97, 1.0) * material_params.light, clamp(alpha, 0.0, 0.92));
+  }
+}

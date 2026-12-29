@@ -1,0 +1,32 @@
+material {
+  name: "Sunbeam",
+  shading_model: unlit,
+  blending: alpha,
+  depth_write: false,
+  culling: none,
+  parameters: [
+    { type: float, name: time, default: 0 },
+    { type: float, name: strength, default: 1 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec2 uv = GetUV0();
+    // Soft bell across shaft width, fading smoothly at canopy top and floor.
+    float across = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+    across = across * across;
+    float vertical = smoothstep(0.0, 0.26, uv.y) * (1.0 - smoothstep(0.68, 1.0, uv.y));
+    // Gentle moving light streaks through needles.
+    float motes = 0.82 + 0.18 * sin(uv.x * 18.85 + material_params.time * 0.35 + uv.y * 4.0);
+    // Avoid hard edges when viewed edge-on or right against the camera lens.
+    vec3 n = normalize(GetWorldNormal());
+    vec3 v = normalize(GetViewDirection());
+    float facing = pow(abs(dot(n, v)), 0.75);
+    float dist = length(v_viewvector);
+    float distFade = smoothstep(6.0, 18.0, dist) * (1.0 - smoothstep(130.0, 240.0, dist));
+    vec4 vc = GetVertexColor();
+    float alpha = across * vertical * facing * distFade * motes * vc.a * material_params.strength;
+    material.base_color = vec4(vc.rgb, clamp(alpha, 0.0, 0.35));
+  }
+}

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="description" content="Drive California Highway 1 from San Francisco to Hearst Castle, on the real road.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#16262B">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <title>Highway 1</title>
+  <meta name="author" content="Ayush Shekhar">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #16262B; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+    #first { position: fixed; inset: 0; display: grid; place-content: center; color: #fff; font: 600 17px/1.4 system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <div id="first">Loading Highway 1</div>
+  <noscript>Highway 1 needs JavaScript. Turn it on for this page, then reload.</noscript>
+  <script>addEventListener('flutter-first-frame', () => document.getElementById('first').remove());</script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

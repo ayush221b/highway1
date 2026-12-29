@@ -1,0 +1,79 @@
+material {
+  name: "CoastSky",
+  parameters: [
+    { type: sampler2d, name: first_photo, hint: default_black },
+    { type: sampler2d, name: second_photo, hint: default_black },
+    { type: vec4, name: photos, default: [0, 0, 0, 1] },
+    { type: vec4, name: disc, default: [1, 0, 1, 0] },
+    { type: vec4, name: colour, default: [1, 1, 1, 0] },
+    { type: vec4, name: atmosphere, default: [0, 0, 1, 0] },
+    { type: vec4, name: horizon, default: [1, 1, 1, 0] },
+  ],
+}
+
+sky {
+  // The engine's secondary sky is ordinarily read from the reflection
+  // cube. Read both sharp hemispheres so detail survives a change of base.
+  // Shift the aureole in altitude, keeping horizon and poles registered.
+  highp vec2 PhotoUV(highp vec3 uv, highp float slope) {
+    highp float elevation = atan(uv.y * slope, uv.z);
+    return vec2(uv.x, clamp((0.5 - elevation * 0.318309886) * 1.88235294, 0.001, 0.999));
+  }
+
+  vec3 Decode(vec3 pixel) {
+    return (exp2(pixel * 5.0) - 1.0) * 0.125;
+  }
+
+  // One small, irregular point in a fraction of the cells on the sphere.
+  // Hash in 3D to avoid a line at the azimuth seam and a pinch at the pole.
+  float Stars(highp vec3 ray) {
+    highp vec3 p = ray * 145.0;
+    highp vec3 h = fract(floor(p) * vec3(0.1031, 0.1030, 0.0973));
+    h += dot(h, h.yzx + 33.33);
+    highp vec3 r = fract((h.xxy + h.yxx) * h.zyx);
+    highp vec3 delta = fract(p) - (0.25 + r * 0.5);
+    float peak = smoothstep(0.94, 1.0, fract(43.17 * r.y));
+    return peak * peak * exp(-dot(delta, delta) * (110.0 - 58.0 * peak));
+  }
+
+  vec3 Sky(highp vec3 direction) {
+    highp vec3 uv = vec3(atan(direction.z, direction.x) * 0.159154943 + 0.5,
+                         direction.y, max(0.00001, length(direction.xz)));
+    highp vec4 pair = material_params.photos;
+    highp vec4 body = material_params.disc;
+    highp vec3 sun = vec3(body.xy, 0.0);
+    // Leave the blue sky and cloud bases alone away from the bright patch.
+    float nearby = smoothstep(0.48, 0.94, abs(dot(direction, sun)));
+    pair.xy = mix(vec2(1.0), pair.xy, nearby);
+    vec3 a = Decode(texture(first_photo, PhotoUV(uv, pair.x)).rgb);
+    vec3 b = Decode(texture(second_photo, PhotoUV(uv, pair.y)).rgb);
+    vec3 sky = mix(a, b, pair.z);
+    vec4 air = material_params.atmosphere;
+    sky *= mix(vec3(1.0), vec3(0.47, 0.67, 0.94), air.x);
+    sky *= mix(vec3(1.0), vec3(0.72, 0.84, 0.96), air.y);
+    // A clear noon keeps its colour above the glare on the water.
+    sky *= mix(vec3(1.0), vec3(0.64, 0.80, 1.0),
+               smoothstep(0.61, 0.96, body.y) * smoothstep(0.02, 0.38, direction.y) * (1.0 - material_params.horizon.a));
+    sky *= pair.w;
+
+    // Both panoramas face +X in environment space. Only this one disc
+    // lights the photographed halo. The full moon is opposite the sun.
+    highp float radius = length(direction - sun);
+    float limb = 1.0 - smoothstep(0.0041, 0.0053, radius);
+    sky += material_params.colour.rgb * body.z *
+           (limb * 14.0 + 1.6 * exp(-radius * 24.0) + 0.28 * exp(-radius * 5.0));
+    if (body.w > 0.0) {
+      highp float moon = length(direction + sun);
+      vec3 silver = vec3(0.73, 0.84, 1.0);
+      sky += silver * body.w * (1.65 * (1.0 - smoothstep(0.0041, 0.0054, moon))
+                                 + 0.018 * exp(-moon * 17.0));
+      highp vec3 ray = vec3(dot(direction.xz, vec2(air.z, -air.w)), direction.y,
+                            dot(direction.xz, air.wz));
+      sky += silver * Stars(ray) * body.w * 0.55 * smoothstep(0.01, 0.27, direction.y);
+    }
+    // Continue the colour of the terrain fog through the ocean horizon.
+    vec4 haze = material_params.horizon;
+    float veil = exp(-max(0.0, direction.y) * mix(34.0, 3.0, haze.a));
+    return mix(sky, haze.rgb, veil * mix(0.42, 0.96, haze.a));
+  }
+}

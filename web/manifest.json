@@ -1,0 +1,35 @@
+{
+  "name": "Highway 1",
+  "short_name": "Highway 1",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#16262B",
+  "theme_color": "#16262B",
+  "description": "Drive California Highway 1 from San Francisco to Hearst Castle, on the real road.",
+  "orientation": "landscape",
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "icons/Icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/Icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/Icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/Icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

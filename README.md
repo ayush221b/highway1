@@ -2,7 +2,7 @@
 
 Drive the real California Highway 1, from the Golden Gate Bridge to Hearst Castle, in a browser. 213 miles of the actual road, built from survey elevation, aerial photos and OpenStreetMap, with a car that behaves like one.
 
-**[Play it in your browser](https://ayushshekhar.com/play/highway1/)** on a computer, [watch the trailer](https://ayushshekhar.com/play/highway1/trailer.mp4), or [read how it was made](https://ayushshekhar.com/blog/driving-highway-1-in-flutter/).
+**[Play it in your browser](https://ayushshekhar.com/play/highway1/)** on a computer, [watch the trailer](https://www.youtube.com/watch?v=k89Mk-B62b4), or [read how it was made](https://ayushshekhar.com/blog/driving-highway-1-in-flutter/).
 
 Built by **Ayush Shekhar**.
 

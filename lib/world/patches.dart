@@ -77,6 +77,11 @@ class PatchField {
   // Two different tile sets can have the same coordinate sum.
   void invalidate() => _last = null;
   final _live = <int, _Patch>{};
+
+  /// Whether each far square without ground is open sea. The answer takes a
+  /// search along the whole road, and there are dozens in sight of the coast:
+  /// asking again every six metres took 5 to 8 ms at a time.
+  final _atSea = <int, bool>{};
   var _pass = 0;
 
   /// Distances at which a square splits into four, largest first.
@@ -84,6 +89,16 @@ class PatchField {
   double get reachNear => 3000;
 
   int get count => _live.length;
+
+  /// Draws all but the nearest squares with a quarter of the triangles.
+  bool _coarse = false, _again = false;
+  set coarse(bool value) {
+    if (value == _coarse) return;
+    _coarse = value;
+    // Taken away here, the ground would be missing from the next picture.
+    _again = true;
+    _last = null;
+  }
 
   void update(
     V3 eye,
@@ -96,6 +111,13 @@ class PatchField {
     if (here == _last) return;
     _last = here;
     _pass++;
+    if (_again) {
+      _again = false;
+      for (final p in _live.values) {
+        root.remove(p.node);
+      }
+      _live.clear();
+    }
     for (final t in near.values) {
       if (t.ready && _distance(eye, t.x0, t.z0, t.size) < reachNear + 1800) {
         _split(t, t.x0, t.z0, t.size, 0, eye, origin);
@@ -107,7 +129,8 @@ class PatchField {
         final t = far[tileKey(i, j)], x = i * 8192.0, z = j * 8192.0;
         if (t == null || !t.ready) {
           final close = _distance(eye, x, z, 8192) < 4200;
-          if (!close && seaward(x + 4096, z + 4096)) {
+          if (!close &&
+              (_atSea[tileKey(i, j)] ??= seaward(x + 4096, z + 4096))) {
             _show(3, x, z, 8192, _small, openSea, -1, 2, origin, false);
           }
           continue;
@@ -186,13 +209,14 @@ class PatchField {
       _split(t, x + h, z + h, h, level + 1, eye, origin);
       return;
     }
+    final mesh = _coarse && level < splits.length ? _medium : _fine;
     final (low, high) = t.range(x, z, size);
     // Leave out seabed nobody can see, and sea under dry land.
     if (high > -3) {
-      _show(1, x, z, size, _fine, t.ground, low - 7, high + .5, origin, true);
+      _show(1, x, z, size, mesh, t.ground, low - 7, high + .5, origin, true);
     }
     if (t.hasSea && low < .9) {
-      _show(2, x, z, size, _fine, t.water ?? openSea, -2, 3, origin, false);
+      _show(2, x, z, size, mesh, t.water ?? openSea, -2, 3, origin, false);
     }
   }
 

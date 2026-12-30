@@ -138,7 +138,8 @@ void main() {
     }
 
     final dry = brakingDistance();
-    expect(dry, inInclusiveRange(31, 37));
+    // The whole pedal at once, with no ramp: brakes_test.dart has the rest.
+    expect(dry, inInclusiveRange(25, 29));
     expect(brakingDistance(wetness: 1) / dry, inInclusiveRange(1.25, 1.60));
     expect(brakingDistance(abs: false), greaterThan(dry * 1.1));
   });

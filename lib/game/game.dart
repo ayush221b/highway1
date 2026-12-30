@@ -24,6 +24,7 @@ import '../world/cars/player_car_view.dart';
 import '../world/cars/traffic_view.dart';
 import '../world/cars/wheel_marks.dart';
 import '../world/landmarks.dart';
+import '../world/light_sets.dart';
 import '../world/roadside/house_plan.dart';
 import '../world/roadside/placement.dart' show clearsRoad;
 import '../world/roadside/roadside.dart';
@@ -113,6 +114,9 @@ class Game {
   /// Set by tests: the autopilot drives and nothing waits for a person.
   bool selfDriving = false;
 
+  /// The speed check drives the same way every time, so nothing holds it up.
+  bool ignoreSignals = false;
+
   /// Tests: carry the car along the road at this many metres a second.
   double glide = 0;
   double photoZoom = 1;
@@ -154,6 +158,7 @@ class Game {
     void Function(double)? progress,
   }) async {
     await Scene.initializeStaticResources();
+    scene.features = LightSets.all.first;
     progress?.call(.1);
     final world = await World.load(scene, base: base);
     progress?.call(.35);
@@ -211,7 +216,10 @@ class Game {
         ? const []
         : g.traffic.cars.followedBy(g.streets.crossTraffic.cars);
     g.autopilot.stopLineAhead = (pos, heading, speed) {
-      if (g.phase == Phase.opening || g.journey.leg != null || g.glide > 0) {
+      if (g.phase == Phase.opening ||
+          g.journey.leg != null ||
+          g.glide > 0 ||
+          g.ignoreSignals) {
         return null;
       }
       return g.streets.signals.redStopDistance(
@@ -607,12 +615,12 @@ class Game {
     // Changing density rebuilds every nearby bed, so only do it on an
     // explicit preset change. Auto shortens the visible range instead.
     world.growth.thickness = switch (q) {
-      PictureQuality.low => .4,
+      PictureQuality.low || PictureQuality.lowest => .4,
       PictureQuality.medium => .7,
       _ => 1,
     };
     world.patches.splits = switch (q) {
-      PictureQuality.low => const [900, 380, 140],
+      PictureQuality.low || PictureQuality.lowest => const [900, 380, 140],
       PictureQuality.medium => const [1000, 460, 190],
       _ => const [1150, 540, 250],
     };
@@ -1007,10 +1015,14 @@ class Game {
 
   /// Average milliseconds spent on each part of a frame, for measuring.
   final costs = <String, double>{};
+
+  /// The same for the last frame alone.
+  final spent = <String, double>{};
   final _clock = Stopwatch()..start();
   int _mark = 0;
   void _cost(String part) {
     final now = _clock.elapsedMicroseconds, ms = (now - _mark) / 1000;
+    spent[part] = ms;
     costs[part] = (costs[part] ?? ms) * .97 + ms * .03;
     _mark = now;
   }
@@ -1235,6 +1247,7 @@ class Game {
           (_lens?['inside'] ?? 0) > 0 ||
           (phase == Phase.opening && _filmInside),
     );
+    marks.unseen = covered;
     marks.update(
       phase == Phase.opening || !canMove ? 0 : dt,
       car.drawn,
@@ -1744,6 +1757,16 @@ class Game {
       } else {
         loose += .25;
       }
+    }
+    // Anti-lock brakes keep the tyres just short of sliding, which is silent in
+    // the numbers above and loud in a real car.
+    final v = state.velocity.length;
+    if (state.brake > .3 && state.impact < 1 && v > 4 && loose + sand == 0) {
+      final g = -state.acceleration.dot(state.velocity) / v / 9.81;
+      slip = math.max(
+        slip,
+        ((g - .8) * .5).clamp(0, .6) * math.min(1, (v - 4) / 8),
+      );
     }
     _sound
       ..rpm = state.rpm

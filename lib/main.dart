@@ -20,14 +20,22 @@ import 'core/game_log.dart';
 import 'game/camera_rig.dart';
 import 'game/frame_pace.dart';
 import 'game/game.dart';
+import 'game/graphics_card.dart';
+import 'game/graphics_timer.dart';
+import 'game/speed_check.dart';
 import 'game/starting.dart';
+import 'game/trial.dart';
 import 'sim/autopilot.dart';
 import 'ui/download_web.dart';
 import 'ui/game_ui.dart';
+import 'world/slant.dart';
 
 /// Test hooks: ?go=place or ?go=metres starts driving at once, ?auto=1 lets the car drive
 /// itself, ?view=inside picks a camera, ?hour= and ?bare=1 hide the display.
+/// ?card=Apple+M1 makes Auto start as on that graphics chip.
+/// ?speedcheck=1 is for players too: a fixed drive, then how it ran.
 final _ask = Uri.base.queryParameters;
+final _trial = _ask['trial'] == null ? null : Trial(_ask['trial']!);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,6 +72,13 @@ class _GamePageState extends State<GamePage> {
   late GameUiModel _ui = GameUiModel()..loading(0);
   Game? _game;
   final _pace = FramePace();
+  final _card = _ask['card'] ?? graphicsCard();
+  late final _cardClass = cardClass(_card);
+  final _speedCheck = _ask['speedcheck'] == '1' ? SpeedCheck() : null;
+  final _work = Stopwatch(), _slow = <String>[];
+
+  /// Milliseconds the last frame took on the main thread, start to finish.
+  double _worked = 0;
   Duration _at = Duration.zero;
   Size _pixels = Size.zero;
   late PictureQuality _quality = _ui.settings.quality;
@@ -74,6 +89,7 @@ class _GamePageState extends State<GamePage> {
   @override
   void initState() {
     super.initState();
+    _pace.begin(FramePace.firstStep(_cardClass));
     HardwareKeyboard.instance.addHandler(_key);
     web.window.addEventListener('blur', _blur);
     _visibility = web.document.onVisibilityChange.listen((_) {
@@ -112,12 +128,13 @@ class _GamePageState extends State<GamePage> {
     super.dispose();
   }
 
-  /// Name, draws and microseconds of each drawing pass, for measuring.
+  /// Name, draws, microseconds and vertices of each drawing pass, for
+  /// measuring.
   String _passes() => [
     for (final v in _scene.renderStats.latest?.views ?? const [])
       for (final p in v.passes)
         if (p.cpuMicros > 150)
-          '${p.name.replaceAll(' ', '_')}:${p.counters.draws}/${p.cpuMicros}',
+          '${p.name.replaceAll(' ', '_')}:${p.counters.draws}/${p.cpuMicros}/${p.counters.vertices ~/ 1000}k',
   ].join(' ');
 
   bool _key(KeyEvent e) {
@@ -185,11 +202,19 @@ class _GamePageState extends State<GamePage> {
         game.testCamera = (V3(a, b, c), V3(d, e, f), g);
       }
       final go = _ask['go'] ?? '';
-      final start =
-          double.tryParse(go) ??
-          game.features.places.where((p) => p.name == go).firstOrNull?.s;
+      final start = _speedCheck != null
+          ? SpeedCheck.start
+          : double.tryParse(go) ??
+                game.features.places.where((p) => p.name == go).firstOrNull?.s;
       if (start case final at? when at.isFinite) {
-        game.selfDriving = _ask['auto'] == '1';
+        game.selfDriving = _ask['auto'] == '1' || _speedCheck != null;
+        if (_speedCheck != null) {
+          _ui.speedChecking = true;
+          game.conditions
+            ..hour = SpeedCheck.hour
+            ..weather = Weather.clear;
+          game.ignoreSignals = true;
+        }
         game.glide = double.tryParse(_ask['glide'] ?? '') ?? 0;
         game.opened();
         _ui.ready();
@@ -335,41 +360,133 @@ class _GamePageState extends State<GamePage> {
 
   int _held = 0;
 
+  /// A speed check is about what Auto does, whatever the player has chosen.
+  PictureQuality get _wanted =>
+      _speedCheck == null ? _ui.settings.quality : PictureQuality.auto;
+
+  PictureStep get _step =>
+      _trial?.level ??
+      PictureStep.values.asNameMap()[_ask['level']] ??
+      switch (_quality) {
+        PictureQuality.auto => _pace.step,
+        PictureQuality.high => PictureStep.full,
+        PictureQuality.medium => PictureStep.medium,
+        PictureQuality.low => PictureStep.low,
+        PictureQuality.lowest => PictureStep.least,
+      };
+
   void _pictureQuality(Game g) {
-    final step = switch (_quality) {
-      PictureQuality.auto => _pace.step,
-      PictureQuality.high => PictureStep.full,
-      PictureQuality.medium => PictureStep.medium,
-      PictureQuality.low => PictureStep.low,
-    };
-    final full = step == PictureStep.full;
-    final ultrawideFilm =
-        g.phase == Phase.opening && _pixels.width * _pixels.height > 2600000;
-    final (tier, reach) = switch (step) {
-      PictureStep.full when !ultrawideFilm => (RenderQualityTier.high, 240.0),
-      PictureStep.low => (RenderQualityTier.low, 110.0),
-      _ => (RenderQualityTier.medium, 170.0),
-    };
-    _scene.renderQuality.tier = tier;
+    final window = _pixels.width * _pixels.height;
+    final ultrawideFilm = g.phase == Phase.opening && window > 2600000;
+    final step = ultrawideFilm && _step == PictureStep.full
+        ? PictureStep.lean
+        : _step;
+    final scale = step.scale(window);
+    _scene.renderQuality.tier = step == PictureStep.full
+        ? RenderQualityTier.high
+        : RenderQualityTier.medium;
     // Behind the loading cover, draw just enough to keep the shaders warm.
     // During an ultrawide opening film, hold 60% scale (~2064x864 + SMAA)
     // so full-screen close-ups never miss a 60 Hz frame.
     _scene.renderScale = g.covered
         ? .2
         : ultrawideFilm
-        ? math.min(step.scale, .60)
-        : step.scale;
+        ? math.min(scale, .60)
+        : scale;
     // MSAA can resolve wires thinner than a pixel. At ultrawide sizes the
-    // extra samples cost too much bandwidth. Both paths keep AA on at low.
-    final aa = _pixels.width * _pixels.height <= 2300000
+    // extra samples cost too much bandwidth, and at Lowest a third more time
+    // for each picture. Both paths keep AA on at every level.
+    final aa = window <= 2300000 && step != PictureStep.least
         ? AntiAliasingMode.msaa
         : AntiAliasingMode.smaa;
     if (_scene.antiAliasingMode != aa) _scene.antiAliasingMode = aa;
-    g.sky.rich = full && !ultrawideFilm;
+    final (steps, size, reach) = step.shadows;
+    g.sky
+      ..rich = step == PictureStep.full
+      ..mixed = step.mixed
+      ..shadowSteps = steps
+      ..shadowSize = size
+      ..shadowReach = reach;
     // During the opening, HDR sky reflections light the paint directly without
     // re-rendering 6 cubemap faces every second frame.
-    g.carView.localReflections = full && g.phase != Phase.opening;
-    g.world.growth.reach = reach;
+    g.carView.localReflections = step.mirrors && g.phase != Phase.opening;
+    g.world.growth.reach = step.plants;
+    g.world.patches.coarse = step.coarse;
+    Slant.looks = step.looks;
+  }
+
+  /// Screens that show the road as it moves.
+  static const _inView = {UiScreen.opening, UiScreen.start, UiScreen.driving};
+
+  double get _drawnPixels =>
+      _pixels.width * _pixels.height * _scene.renderScale * _scene.renderScale;
+
+  void _logPace() => _log.event('frame_rate', {
+    'screen': _pace.refresh > 0 ? (1 / _pace.refresh).round() : 0,
+    'game': (_pace.limit ?? 0).round(),
+    'fps': _pace.fps.round(),
+    'level': _step.name,
+    'setting': _quality.name,
+    'pixels': _drawnPixels.round(),
+    'window': (_pixels.width * _pixels.height).round(),
+    'card': _cardClass.name,
+    'work': double.parse(_worked.toStringAsFixed(1)),
+  });
+
+  /// Clocks this frame from here until everything is handed to the browser.
+  void _timeFrame(Game g) {
+    _work
+      ..reset()
+      ..start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _work.stop();
+      _worked = _work.elapsedMicroseconds / 1000;
+      if (_speedCheck case final check? when check.driven && !check.done) {
+        check.drew(waitForGraphics());
+      } else if (_pace.wantsDrawing) {
+        _pace.drew(waitForGraphics());
+      }
+      if (_trial != null && _worked > 7) {
+        _slow.add(
+          '${_worked.toStringAsFixed(1)}: ${g.spent.entries.map((e) => '${e.key} ${e.value.toStringAsFixed(1)}').join(' ')} encode ${(_scene.renderStats.latest?.cpuMicros ?? 0) / 1000} ${_passes()}',
+        );
+        globalContext['slowFrames'] = _slow.join('\n').toJS;
+      }
+    });
+  }
+
+  void _checkSpeed(double gap, int held) {
+    final check = _speedCheck;
+    if (check == null || _ui.screen != UiScreen.driving) return;
+    check.frame(
+      gap,
+      held: held,
+      step: _step,
+      pixels: _drawnPixels,
+      work: _worked,
+    );
+    _ui.speedCheckLeft = check.left;
+    if (!check.done) return;
+    final ratio = web.window.devicePixelRatio;
+    final report = check.report(
+      card: cardName(_card),
+      window: _pixels.width * _pixels.height,
+      limit: _pace.limit,
+      about:
+          'Window: ${web.window.innerWidth} x ${web.window.innerHeight} at $ratio\n'
+          'Browser: ${web.window.navigator.userAgent}',
+    );
+    _log.event('speed_check', {
+      'fps': report.average.round(),
+      'slowest': report.slowest,
+      'level': _step.name,
+      'pixels': report.pixels.round(),
+      'card': _cardClass.name,
+      'work': double.parse(report.work.toStringAsFixed(1)),
+      'drawing': double.parse(report.drawing.toStringAsFixed(1)),
+    });
+    globalContext['speedCheck'] = report.text.toJS;
+    _ui.showSpeed(report);
   }
 
   void _tick(Duration at, double dt) {
@@ -381,31 +498,43 @@ class _GamePageState extends State<GamePage> {
     // Use the frame's own vsync timestamp rather than wall-clock callback time
     // so camera motion and followMusic never see browser scheduling jitter.
     final gap = _at == Duration.zero ? dt : (at - _at).inMicroseconds / 1e6;
+    _timeFrame(g);
     final frameDt = gap > 0 && gap < .25 ? gap : dt;
     g.tick(frameDt);
-    if (g.phase == Phase.travelling || _ui.settings.quality != _quality) {
-      _quality = _ui.settings.quality;
-      if (_pace.limit != null) setState(() {});
+    if (_wanted != _quality) {
+      _quality = _wanted;
+      _pace.begin(FramePace.firstStep(_cardClass));
+      setState(() {});
+    } else if (g.covered || !_inView.contains(_ui.screen)) {
+      // Building a place behind its cover says nothing about driving there,
+      // and a full-screen map can be slow without the road being too much.
       _pace.reset();
     } else if (g.stage == null &&
+        _trial == null &&
         _pace.frame(
           gap,
           auto: _quality == PictureQuality.auto,
           held: _scene.pacedFrameCount - _held,
         )) {
       setState(() {});
-      if (_pace.limit != null) {
-        _log.event('frame_rate', {
-          'screen': (1 / _pace.refresh).round(),
-          'game': _pace.limit!.round(),
-        });
-      }
     }
+    if (_pace.settled()) _logPace();
+    final held = _scene.pacedFrameCount - _held;
     _at = at;
     _held = _scene.pacedFrameCount;
     _pictureQuality(g);
+    if (_trial case final trial?) {
+      final was = trial.domCanvas;
+      if (globalContext['trial'] case final JSString asked) {
+        trial.change(asked.toDart);
+      }
+      trial.apply(_scene, g);
+      if (trial.domCanvas != was) setState(() {});
+    }
+    if (g.phase == Phase.driving && !g.covered) _checkSpeed(gap, held);
     if (g.phase != Phase.travelling) _frames++;
     globalContext['spikeFrames'] = _frames.toJS;
+    globalContext['heldFrames'] = _held.toJS;
     if (g.glide > 0) {
       // Counts for tool/drive.mjs: frames with no ground or road underneath.
       final at = g.car.state.position;
@@ -465,7 +594,7 @@ class _GamePageState extends State<GamePage> {
         'dented': g.damage.total > 0,
       }).toJS;
       globalContext['spikeInfo'] =
-          'phase=${g.phase.name} s=${g.s.round()} mph=${(c.speed * 2.237).round()} gear=${c.gear} y=${c.position.y.toStringAsFixed(1)} tiles=${g.world.tileCount} patches=${g.world.patches.count} pending=${g.world.pending} cars=${g.traffic.cars.length} draws=${_scene.renderStats.latest?.counters.draws} submitted=${_scene.renderStats.latest?.counters.submitted} culled=${_scene.renderStats.latest?.counters.culled} ${g.costs.entries.map((e) => '${e.key}=${e.value.toStringAsFixed(2)}').join(' ')} cap=${_pace.limit?.round()} screen=${_pace.refresh > 0 ? (1 / _pace.refresh).round() : 0} held=${_scene.pacedFrameCount} aa=${_scene.effectiveAntiAliasingMode.name} scale=${(_scene.renderScale * _scene.adaptiveRenderScale).toStringAsFixed(2)} tier=${_scene.effectiveRenderQualityTier.name} encode=${_scene.renderStats.latest?.cpuMicros} ${_passes()}'
+          'phase=${g.phase.name} s=${g.s.round()} mph=${(c.speed * 2.237).round()} gear=${c.gear} y=${c.position.y.toStringAsFixed(1)} tiles=${g.world.tileCount} patches=${g.world.patches.count} pending=${g.world.pending} cars=${g.traffic.cars.length} draws=${_scene.renderStats.latest?.counters.draws} submitted=${_scene.renderStats.latest?.counters.submitted} culled=${_scene.renderStats.latest?.counters.culled} ${g.costs.entries.map((e) => '${e.key}=${e.value.toStringAsFixed(2)}').join(' ')} level=${_step.name} cap=${_pace.limit?.round()} screen=${_pace.refresh > 0 ? (1 / _pace.refresh).round() : 0} held=${_scene.pacedFrameCount} aa=${_scene.effectiveAntiAliasingMode.name} scale=${(_scene.renderScale * _scene.adaptiveRenderScale).toStringAsFixed(2)} tier=${_scene.effectiveRenderQualityTier.name} shaders=${_scene.renderStats.latest?.pipelineCacheSize} encode=${_scene.renderStats.latest?.cpuMicros} ${_passes()}'
               .toJS;
     }
   }
@@ -477,7 +606,7 @@ class _GamePageState extends State<GamePage> {
         MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
     if (pixels != _pixels) {
       _pixels = pixels;
-      _pace.reset();
+      _pace.resized(pixels.width * pixels.height);
     }
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -514,6 +643,9 @@ class _GamePageState extends State<GamePage> {
                     cameraBuilder: (_) => g.shot(),
                     onTick: _tick,
                     maxFrameRate: _pace.limit,
+                    webPresentation: _trial?.domCanvas ?? false
+                        ? ScenePresentation.domCanvas
+                        : ScenePresentation.flutterCanvas,
                   ),
                 ),
               ),

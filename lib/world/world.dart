@@ -23,6 +23,7 @@ import 'ponds.dart';
 import 'road_ribbon.dart';
 import 'regions.dart';
 import 'roadside/tunnel.dart' show tunnelCeiling;
+import 'slant.dart';
 import 'tree_models.dart';
 import 'work_queue.dart';
 
@@ -137,6 +138,7 @@ class World implements OpenGround, WaterBody {
   /// Builds what stands on one near tile, such as houses.
   Iterable<void> Function(GroundTile tile, V3 origin, Node into)? settle;
   final _settled = <GroundTile, Node>{};
+  Iterable<Node> get houses => _settled.values;
 
   /// Tiles whose houses are still being built.
   final _unsettled = <GroundTile>{};
@@ -261,6 +263,7 @@ class World implements OpenGround, WaterBody {
         s: const TextureSampling(maxMipmapLevels: 7),
       ),
     ]);
+    tex.take(4).forEach(Slant.add);
     openSea = m[0]
       ..parameters.setTextureSource('waves', kit.waves)
       ..parameters.setVec4('tile', vm.Vector4(0, 0, 1024, 0));
@@ -292,6 +295,13 @@ class World implements OpenGround, WaterBody {
       sunbeamMaterial: sunbeam,
     );
     loader = GroundLoader(files, kit, work, RoadBed([south, ...norths]).grade);
+  }
+
+  /// For measuring the ground without its close texture.
+  void groundDetail(double value) {
+    for (final t in _near.values) {
+      if (t.ready) t.ground.parameters.setFloat('detail', value);
+    }
   }
 
   GroundTile? tileAt(double x, double z) =>

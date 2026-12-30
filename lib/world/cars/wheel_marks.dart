@@ -27,6 +27,9 @@ class WheelMarks {
   static const _most = 2400;
   static const _step = .36;
 
+  /// Whether a cover hides the road at the moment.
+  bool unseen = false;
+
   final _treads = _Copies(_flat(), _treadPicture(), 'Tracks');
   final _foam = _Copies(_flat(), _foamPicture(), 'Foam');
   final _dust = _Copies(_upright(), _dustPicture(), 'Dust');
@@ -727,7 +730,10 @@ class WheelMarks {
     final lit = _contact + _away * .22;
     _weld.position = vm.Vector3(lit.x - _home.x, lit.y, lit.z - _home.z);
     _welding.intensity = _heat > .02 ? 3.2 * _heat : 0;
-    _weld.visible = _heat > .02 || _age < 90;
+    // While nobody can see, every other frame is lit: shaders are made for a
+    // road with lamps on it and for one without. Otherwise dusk would stop
+    // the game for a quarter of a second while they are made.
+    _weld.visible = _heat > .02 || (unseen || _age < 90) && _age % 2 == 0;
     _foam.begin();
     for (final b in _discs) {
       final t = b.age / b.life,

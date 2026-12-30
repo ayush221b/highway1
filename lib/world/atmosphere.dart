@@ -183,6 +183,15 @@ class Atmosphere {
     ..frustumCulled = false;
   bool rich = true;
 
+  /// Whether the light of two skies is mixed. It costs every lit pixel about
+  /// a fifth more, and only shows while one turns into the other.
+  bool mixed = true;
+
+  /// How far shadows reach, metres; the width of their picture, pixels; and
+  /// how many pictures there are, near ones sharper.
+  double shadowReach = 245;
+  int shadowSize = 1280, shadowSteps = 2;
+
   /// Optional local water classification for the coastal fetch estimate.
   /// Whether the sea is at a place.
   bool Function(double x, double z)? surfaceAt;
@@ -197,6 +206,7 @@ class Atmosphere {
   /// Used by the viewer to time the frames that rebind a sky texture.
   int get photoPair => _photoPair;
   int _photoPair = -1;
+  bool _nearer = true;
   final _maps = <_Photo, EnvironmentMap>{};
   final _images = <_Photo, Texture2D>{};
   late final PreprocessedSky _sky;
@@ -399,15 +409,22 @@ class Atmosphere {
         ? _Photo.moon
         : _Photo.dusk;
     final weight = a == _blend.b ? .000001 : math.max(.000001, _blend.weight);
-    if (_base.environment != _maps[a] || _other.environment != _maps[b]) {
+    if (_photoPair != a.index * _Photo.values.length + b.index) {
       _photoPair = a.index * _Photo.values.length + b.index;
-      _base.environment = _maps[a];
       _other.environment = _maps[b];
       _sky.parameters
         ..setTextureSource('first_photo', _images[a]!)
         ..setTextureSource('second_photo', _images[b]!);
     }
-    _volume.weight = weight;
+    // Without mixing, the nearer sky lights everything. The sky itself still
+    // fades, so all that jumps is a shade in the shadows.
+    if (!mixed) {
+      _nearer = weight < (_nearer ? .55 : .45);
+    } else {
+      _nearer = true;
+    }
+    _base.environment = _maps[_nearer ? a : b];
+    _volume.weight = mixed ? weight : 0;
     // The engine switches transforms and flags discretely at the midpoint.
     // Give both snapshots the same continuous values, including the rotation.
     final fogBankWeight = _regFogBank * (1 - night);
@@ -475,6 +492,9 @@ class Atmosphere {
     // Hand off during civil twilight, with both sources at zero.
     final sign = h < -2 ? 1.0 : -1.0;
     final redwoodFilter = 1.0 - 0.24 * _regRedwood;
+    // In rain and thick fog the sun is one percent of itself: its shadows
+    // cannot be seen, but were still drawn and looked up in every pixel.
+    final strength = (direct * .96 + moon * .35) * (1 - cover);
     _light
       ..direction.setValues(
         sign * horizontal * math.cos(turn),
@@ -485,10 +505,13 @@ class Atmosphere {
       ..intensity =
           (direct * (4.5 - 1.75 * warm) * redwoodFilter + .22 * moon) *
           (1 - cover)
-      ..shadowMaxDistance = rich ? 245 : 130
-      ..shadowFadeRange = rich ? 58 : 32
+      ..shadowMaxDistance = shadowReach
+      ..shadowFadeRange = shadowReach * 58 / 245
+      ..shadowMapResolution = shadowSize
+      ..shadowCascadeCount = math.max(1, shadowSteps)
       ..shadowSoftness = .042 + .035 * warm + .06 * cover
-      ..shadowStrength = (direct * .96 + moon * .35) * (1 - cover)
+      ..shadowStrength = strength
+      ..castsShadow = shadowSteps > 0 && strength > .02
       ..shadowAmbientStrength = .055 * (1 - cover)
       ..cloudShadowStrength = .19 * _quality * direct * (1 - cover)
       ..cloudShadowCoverage = .32 + .26 * s.cloud

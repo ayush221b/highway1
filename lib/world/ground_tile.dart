@@ -10,6 +10,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import '../core/contracts.dart';
 import '../core/road_bed.dart';
 import 'fetch.dart';
+import 'slant.dart';
 import 'work_queue.dart';
 
 /// Lowers and lifts ground beside the road; see `RoadBed`.
@@ -224,6 +225,7 @@ class GroundKit {
       t('rock_nor.jpg', data: true), t('waves.png', data: true),
       t('verge.jpg', data: true),
     ]);
+    all.forEach(Slant.add);
     return GroundKit(all[0], all[1], all[2], all[3], all[4]);
   }
 }
@@ -335,6 +337,7 @@ class GroundLoader {
     await Future<void>.delayed(Duration.zero);
     if (!wanted()) return null;
     t.photo = await Texture2D.fromEncodedBytes(got[1]!, sampling: _edge);
+    Slant.add(t.photo!);
     if (!wanted()) return null;
     if (near && got[2] != null) {
       t.surf = await Texture2D.fromEncodedBytes(

@@ -28,6 +28,7 @@ part 'photo.dart';
 part 'opening.dart';
 part 'atlas.dart';
 part 'trips.dart';
+part 'speed.dart';
 
 /// Who made the game, on the opening title, the start menu and the credits.
 const builtBy = 'Built by Ayush Shekhar';

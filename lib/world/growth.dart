@@ -147,6 +147,12 @@ class Growth {
     }
   }
 
+  /// Everything grown so far, for measuring without it.
+  Iterable<Node> get beds => [
+    ..._trees.values.expand((e) => e),
+    ..._near.values,
+  ].map((bed) => bed.node);
+
   double reach = 240;
   double _thickness = 1;
   double get thickness => _thickness;

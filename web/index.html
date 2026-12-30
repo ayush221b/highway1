@@ -27,7 +27,9 @@
     #first { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; color: #fff; font: 600 17px/1.4 system-ui, sans-serif; }
     #first small { font-weight: 400; font-size: 15px; color: #B9C7CB; }
     #phone { position: fixed; inset: 0; overflow: auto; touch-action: auto; background: #16262B; color: #fff; font: 17px/1.5 system-ui, sans-serif; }
-    #phone video { display: block; width: 100%; aspect-ratio: 16/9; background: #0D181B; }
+    #phone iframe, #phone .film { display: block; width: 100%; aspect-ratio: 16/9; border: 0; background: #0D181B center/cover url(/blog/driving-highway-1-in-flutter/trailer.webp); }
+    #phone .film { display: grid; place-items: center; }
+    #phone .film svg { width: 72px; height: 72px; }
     #phone div { max-width: 34rem; margin: 0 auto; padding: 24px 20px 40px; }
     #phone h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
     #phone p { margin: 0 0 16px; }
@@ -49,11 +51,16 @@
     const phone = location.pathname.startsWith('/play/') && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 700;
     if (!phone) start(); else {
       const page = document.createElement('main'); page.id = 'phone';
-      page.innerHTML = `<video src="trailer.mp4" poster="share.jpg" controls playsinline preload="metadata"></video><div>
+      page.innerHTML = `<a class="film" href="https://www.youtube.com/watch?v=k89Mk-B62b4" aria-label="Play the trailer"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="36" fill="#16262B" opacity=".85"/><path d="M29 22v28l23-14z" fill="#fff"/></svg></a><div>
         <h1>Highway 1 needs a computer</h1>
         <p>It’s 213 miles of the real California coast road, and most phones can’t keep up with it yet. Open this page in Chrome on a computer to drive it.</p>
         <p><a href="/blog/driving-highway-1-in-flutter/">How I built it</a></p>
         <button type="button">Try it on this phone anyway</button></div>`;
+      page.querySelector('.film').onclick = e => {
+        e.preventDefault(); const film = document.createElement('iframe'); film.credentialless = true; // this page is isolated for the game
+        film.title = 'The trailer for Highway 1'; film.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture'; film.referrerPolicy = 'strict-origin-when-cross-origin';
+        film.src = 'https://www.youtube-nocookie.com/embed/k89Mk-B62b4?autoplay=1&playsinline=1&rel=0'; e.currentTarget.replaceWith(film);
+      };
       page.querySelector('button').onclick = () => { page.remove(); start(); };
       document.body.append(page);
     }

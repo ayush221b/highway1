@@ -83,6 +83,7 @@ class _Menus extends StatelessWidget {
                 UiScreen.places => _PlacesSheet(model),
                 UiScreen.trips => _TripsScreen(model),
                 UiScreen.credits => _credits(),
+                UiScreen.speed => _SpeedSheet(model),
                 UiScreen.controls => _controls(context),
                 UiScreen.settings => _Preferences(model),
                 UiScreen.loading || UiScreen.failure => _status(),

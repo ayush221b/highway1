@@ -58,9 +58,10 @@ fragment {
     vec3 r1 = cross(dpdy, n);
     vec3 r2 = cross(n, dpdx);
     float det = dot(dpdx, r1);
-    if (abs(det) < 1e-6) return n;
     vec3 surfGrad = sign(det) * (dhdx * r1 + dhdy * r2) / max(abs(det), 1e-5);
-    return normalize(n - surfGrad * strength);
+    // One way out: a function with derivatives that returns early gets no
+    // lean shader of its own.
+    return abs(det) < 1e-6 ? n : normalize(n - surfGrad * strength);
   }
 
   void Surface(inout MaterialInputs material) {

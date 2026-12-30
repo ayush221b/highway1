@@ -24,6 +24,10 @@ The result is about 1.6 GB, which is why it is a download and not in git. The ga
 - **Grass, scrub and trees** are instanced cards, coloured from the photo beneath them.
 - **Roads, buildings, sea and sky** are `.fmat` materials in `assets/materials/`. Road wear, cracks, paint and wheel tracks are computed in the shader from the distance along the road.
 
+## How much to draw
+
+`lib/game/frame_pace.dart` has five picture levels, each with a most in pixels rather than a share of the screen. Auto starts from the graphics chip's name, watches the last 0.4 seconds of frames, and changes level before it ever caps the frame rate. `lib/world/light_sets.dart` tells the shader build which lights the game has; the shaders are up to 40% cheaper for it. Open the game with `?speedcheck=1` to see how it runs on your machine.
+
 ## The car
 
 `lib/sim/car/` is a small rigid-body simulation in plain Dart, stepped 240 times a second:

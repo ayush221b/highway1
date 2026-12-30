@@ -48,10 +48,13 @@ class _Wheel {
   double _travel = 0, _load = 0, _grip = 0, _drag = 0;
   double _long = 0, _side = 0, _fx = 0, _fy = 0;
 
+  /// What the air brake pushes this hub down with, N.
+  double press = 0;
+
   void reset(double speed) {
     state.spin = state.slipRatio = state.slipAngle = 0;
     state.spinRate = speed / Car.radius;
-    _long = _side = 0;
+    _long = _side = press = 0;
   }
 
   void sample(_Body body, DrivableSurface surface, double steer) {
@@ -112,12 +115,15 @@ class _Wheel {
     }
     final rubber = _Compound.forSurface(state.surface);
     loose = rubber.grip > .85 ? 1 : rubber.grip;
-    final sensitivity = (1 - 0.105 * (load / (Car.mass * _g / 4) - 1)).clamp(
+    // The air brake pushes on the hub, so the tyre feels it and the springs
+    // do not.
+    final weight = load + press;
+    final sensitivity = (1 - 0.105 * (weight / (Car.mass * _g / 4) - 1)).clamp(
       0.65,
       1.1,
     );
-    _grip = load * rubber.grip * (1 - wetness * rubber.loss) * sensitivity;
-    _drag = load * rubber.drag * (1 + 0.32 * wetness);
+    _grip = weight * rubber.grip * (1 - wetness * rubber.loss) * sensitivity;
+    _drag = weight * rubber.drag * (1 + 0.32 * wetness);
 
     // First-order carcass deflection over relaxation lengths in metres.
     // Regularise at walking speed and include a small viscous component.
@@ -180,7 +186,10 @@ class _Wheel {
       body.apply(_arm, _right, _fy);
     }
     final free = state.spinRate + (drive - _fx * Car.radius) * _dt / _inertia;
-    var reduction = brake * (front ? 3480 : 1960) * _dt / _inertia;
+    // The brakes squeeze harder as the air presses, or the tyres could not use
+    // it all.
+    var reduction =
+        brake * ((front ? 3480 : 1960) + .6 * press) * _dt / _inertia;
     if (abs && state.load > 0 && _long.abs() > 1.2 && free * _long > 0) {
       // Meter pressure so the wheel stays near peak slip. The parking brake
       // acts independently and can still lock the rear axle.

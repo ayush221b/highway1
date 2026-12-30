@@ -82,7 +82,7 @@ class DriverAssist {
     return DriveInput(
       steer: (angle / Car.maxSteer).clamp(-1.0, 1.0),
       throttle: _throttle = _press(_throttle, raw.throttle, dt, 2.6, 7),
-      brake: _brake = _press(_brake, raw.brake, dt, 4.5, 9),
+      brake: _brake = _press(_brake, raw.brake, dt, 9, 9),
       handbrake: raw.handbrake,
       shiftUp: raw.shiftUp,
       shiftDown: raw.shiftDown,

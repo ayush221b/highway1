@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../core/contracts.dart';
 import '../core/features.dart';
 import '../game/journey.dart';
+import '../game/speed_check.dart';
 import '../game/trip.dart';
 import 'settings.dart';
 import 'store.dart';
@@ -32,6 +33,7 @@ enum UiScreen {
   photo,
   loading,
   failure,
+  speed,
 }
 
 /// What the opening draws over the picture right now.
@@ -558,6 +560,19 @@ class GameUiModel extends ChangeNotifier {
   /// The car shown during the fade may still belong to the previous drive.
   bool travelling = false;
 
+  /// Seconds left of a speed check, or null outside one. It drives by itself,
+  /// so nothing it does may touch the saved trip.
+  int? speedCheckLeft;
+  bool speedChecking = false;
+  SpeedReport? speedReport;
+
+  void showSpeed(SpeedReport report) {
+    speedReport = report;
+    speedCheckLeft = null;
+    onPause?.call();
+    _show(UiScreen.speed);
+  }
+
   /// Commit progress synchronously, including when the tab is closing.
   /// A late frame must never replace a newer save, import or deletion.
   Future<bool> saveTrip({
@@ -565,7 +580,7 @@ class GameUiModel extends ChangeNotifier {
     bool capturePicture = false,
     bool checkpoint = false,
   }) async {
-    if (travelling) return false;
+    if (travelling || speedChecking) return false;
     final keepSaved =
         journey.leg != null ||
         (!checkpoint && screen != UiScreen.driving && screen != UiScreen.pause);
@@ -825,7 +840,7 @@ class GameUiModel extends ChangeNotifier {
     if (screen == UiScreen.wrecked) return restart();
     if (screen == UiScreen.driving) return pause();
     if (screen == UiScreen.pause) return resume();
-    if (screen == UiScreen.travel) return;
+    if (screen == UiScreen.travel || screen == UiScreen.speed) return;
     if (firstDrive) {
       _seenHelp = true;
       _write('controls', 'seen');
@@ -895,7 +910,7 @@ class GameUiModel extends ChangeNotifier {
     _recomputeGuidance();
     _show(UiScreen.driving);
     onStart?.call(s);
-    if (!_seenHelp && screen == UiScreen.driving) {
+    if (!_seenHelp && !speedChecking && screen == UiScreen.driving) {
       onPause?.call();
       open(UiScreen.controls);
     }

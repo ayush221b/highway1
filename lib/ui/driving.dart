@@ -254,6 +254,19 @@ class _Driving extends StatelessWidget {
                   ),
           ),
         ),
+        Positioned(
+          top: gap,
+          left: gap,
+          right: gap,
+          child: Center(
+            child: _Select(
+              model,
+              (m) => m.speedCheckLeft,
+              (left) =>
+                  left == null ? const SizedBox.shrink() : _SpeedLeft(left),
+            ),
+          ),
+        ),
         if (touch)
           Positioned(
             left: gap,

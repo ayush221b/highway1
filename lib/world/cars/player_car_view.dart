@@ -54,7 +54,8 @@ class PlayerCarView {
   final _column = Node(name: 'Steering column');
   final _hubs = <Node>[], _wheels = <Node>[];
   final _instruments = _Instruments();
-  final _lamps = <SpotLight>[];
+  final _lamps = <SpotLight>[], _lampNodes = <Node>[];
+  List<Node> get lampNodes => _lampNodes;
   late final _dents = _Dents(_plates.node);
   bool get reshaping => _dents.busy;
   final _smoke = _Smoke();
@@ -303,13 +304,14 @@ class PlayerCarView {
         outerConeAngle: .55,
       );
       _lamps.add(lamp);
-      _body.add(
+      _lampNodes.add(
         Node(name: 'Dipped beam')
           // Higher than the real lamps, so the road ahead is not lit at too
           // flat an angle to see.
           ..position = vm.Vector3(.615 * side, 1.75, -2.0)
           ..addComponent(SpotLightComponent(lamp)),
       );
+      _body.add(_lampNodes.last);
     }
     update(CarState(), V3.zero, night: 0, inside: false);
   }
@@ -399,6 +401,8 @@ class PlayerCarView {
     final dark = (headlamps ?? night).clamp(0.0, 1.0);
     for (var i = 0; i < _lamps.length; i++) {
       _lamps[i].intensity = _dents.out[i] ? 0 : 122 * dark * dark;
+      // Every pixel asks after every lamp in the scene, lit or not.
+      _lampNodes[i].visible = _lamps[i].intensity > 0;
     }
     final red = .42 + .27 * dark + 3.1 * state.brake.clamp(0.0, 1.0);
     _stop.emissiveFactor = vm.Vector4(red, red * .009, red * .002, 1);

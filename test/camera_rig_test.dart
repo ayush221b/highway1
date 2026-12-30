@@ -31,4 +31,22 @@ void main() {
     expect(rig.lookBack, isFalse);
     expect(rig.eye.z, greaterThan(car.position.z));
   });
+
+  test('a harder stop brings the car closer to the camera', () {
+    double behind(double g) {
+      final p = road.at(100);
+      final car = CarState()
+        ..position = p.position
+        ..velocity = const V3(0, 0, -50)
+        ..acceleration = V3(0, 0, g * 9.81);
+      final rig = CameraRig();
+      for (var i = 0; i < 90; i++) {
+        rig.update(1 / 60, car, (_, _) => null, road, 100);
+      }
+      return rig.eye.z - car.position.z;
+    }
+
+    expect(behind(0) - behind(.8), inInclusiveRange(.3, .6));
+    expect(behind(.8) - behind(2), inInclusiveRange(.5, .9));
+  });
 }

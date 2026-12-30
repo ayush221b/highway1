@@ -127,6 +127,10 @@ class Car {
   bool _up = false, _down = false;
   int _request = 0;
 
+  /// How far the air brake is up, 0 to 1.
+  double _flaps = 0;
+  final _flapArm = _Vec();
+
   /// Place the centre of mass at [position], raised to ride height and
   /// aligned with the surface if on the ground. Heading is clockwise from
   /// north in radians. Optional initial speed is signed and in m/s.
@@ -135,7 +139,7 @@ class Car {
     _body.reset(position, heading, hit, speed);
     _engine.reset(speed);
     _hull.reset();
-    _ticks = _aim = 0;
+    _ticks = _aim = _flaps = 0;
     _alive = 1;
     _up = _down = false;
     _request = 0;
@@ -258,6 +262,27 @@ class Car {
     return error.sign * fast * ((error.abs() - 0.13) * 1.9).clamp(0.0, 0.8);
   }
 
+  /// The air brake: flaps that stand up over the last fifth of the pedal, which
+  /// the autopilot never uses. The wind in them slows the car a little and
+  /// presses the tyres onto the road a lot, straight through the hubs, so the
+  /// springs do not sag. Far stronger than real flaps, because a stop from high
+  /// speed has to feel sure.
+  void _airBrake(double speed) {
+    final pedal = ((state.brake - .8) / .2).clamp(0.0, 1.0);
+    _flaps += (pedal - _flaps) * (_dt / (.1 + _dt));
+    // The faster the wind, the more it folds them back.
+    final wind = speed > 0 ? speed * speed / (1 + speed * speed / 1200) : 0.0;
+    for (final wheel in _wheels) {
+      // Twice as hard on the tail, which braking makes light. Shared equally,
+      // the car turned round in a very fast bend without stability control.
+      wheel.press = (wheel.front ? 2.6 : 5.2) * wind * _flaps;
+    }
+    _flapArm.set(0, 0, 0);
+    _flapArm.add(_body.up, .5);
+    _flapArm.add(_body.back, 1.6);
+    _body.apply(_flapArm, _body.back, 2 * wind * _flaps);
+  }
+
   void _tick(double handbrake) {
     final speed = -_body.velocity.dot(_body.back);
     var steer = state.steer * maxSteer, toe = 0.0, brakeDemand = state.brake;
@@ -276,6 +301,7 @@ class Car {
       brakeDemand *= 1 - .51 * math.max(0, (damage.total - .7) / .3);
     }
     _engine.power *= _hull.breath;
+    _airBrake(speed);
     _sample(steer, toe);
     final grade = -_body.back.y;
     var roadLoad = 0.0;

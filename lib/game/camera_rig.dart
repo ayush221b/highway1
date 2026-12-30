@@ -74,8 +74,10 @@ class CameraRig {
             ? car.position.y
             : _lift + (car.position.y - _lift) * (1 - math.exp(-dt * 12));
         // The car pulls away from the camera and is caught up under braking.
-        final push = (car.acceleration.dot(fwd) * .06).clamp(-.45, .5);
-        _stretch += (push - _stretch) * (1 - math.exp(-dt * 3));
+        // A full stop from high speed is over 2 g, and has to look like it.
+        final push = (car.acceleration.dot(fwd) * .06).clamp(-1.2, .5);
+        final quick = push < _stretch && push < 0 ? 4.5 : 3.0;
+        _stretch += (push - _stretch) * (1 - math.exp(-dt * quick));
         final d =
             (view == View.chase ? distance : distance * .72) +
             _stretch +

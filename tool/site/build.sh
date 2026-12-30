@@ -8,7 +8,6 @@ rm -rf $out; mkdir -p $at/canvaskit/chromium; cp build/packs/* tool/site/packs.j
 # The renderers for browsers that cannot run the main one. The main one is in the start pack.
 for f in skwasm.js skwasm_heavy.js skwasm_heavy.wasm canvaskit.js canvaskit.wasm chromium/canvaskit.js chromium/canvaskit.wasm; do cp build/web-site/canvaskit/$f $at/canvaskit/$f; done
 sed 's#<!-- packs -->#<script src="packs.js"></script>#' build/web-site/index.html > $at/index.html; grep -q 'src="packs.js"' $at/index.html
-cp tool/site/_headers $out/_headers; for f in share.jpg trailer.mp4; do [ -f tool/site/$f ] && cp tool/site/$f $at/ || echo "missing: tool/site/$f"; done
-echo "{\"size\": $(wc -c < tool/site/trailer.mp4 | tr -d ' ')}" > build/trailer.json
+cp tool/site/_headers $out/_headers; cp tool/site/_redirects $out/_redirects; cp tool/site/share.jpg $at/
 n=$(find $out -type f | wc -l | tr -d ' '); big=$(find $out -type f -size +25600k | head -3)
 echo "$n files, $(du -sh $out | cut -f1). Cloudflare takes 20,000 files of 25 MB each."; [ "$n" -lt 20000 ] && [ -z "$big" ] || { echo "over a limit: $big"; exit 1; }

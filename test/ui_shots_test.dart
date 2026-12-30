@@ -8,6 +8,7 @@ import 'package:highway1/ui/demo_coast.dart';
 import 'package:highway1/game/journey.dart';
 import 'package:highway1/ui/game_ui.dart';
 
+import 'speed_check_test.dart' show checked;
 import 'ui_test.dart' show loadFonts;
 
 void main() {
@@ -66,6 +67,15 @@ void main() {
       await shot(page.name);
       m.back();
     }
+    m.speedCheckLeft = 24;
+    m.start(m.saved!);
+    m.back();
+    await shot('speed-check');
+    m.showSpeed(checked());
+    await shot('speed-result');
+    t.view.physicalSize = const Size(844, 390);
+    await shot('speed-result-small');
+    t.view.physicalSize = size;
     m.start(m.saved!);
     await shot('first-drive');
     m.back();

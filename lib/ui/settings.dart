@@ -18,7 +18,7 @@ enum CarColour {
   final int stamps;
 }
 
-enum PictureQuality { auto, high, medium, low }
+enum PictureQuality { auto, high, medium, low, lowest }
 
 enum TimeOfDayMode {
   passing(null),

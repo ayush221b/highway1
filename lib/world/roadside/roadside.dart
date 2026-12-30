@@ -14,6 +14,7 @@ import 'geometry.dart';
 import 'house_plan.dart';
 import 'house_parts.dart';
 import 'placement.dart' show clearsRoad;
+import '../slant.dart';
 import 'signs.dart';
 import 'shop_courts.dart';
 import 'tunnel.dart';
@@ -53,6 +54,7 @@ class Roadside {
       ),
       SignAtlas.bake(letters: labels),
     ).wait;
+    [albedo, normal].forEach(Slant.add);
     for (final material in [concrete, hardware]) {
       material.parameters
         ..setTextureSource('concrete_col', albedo)
@@ -73,6 +75,7 @@ class Roadside {
       ),
       loadHouseParts(facade),
     ).wait;
+    [siding, elevations].forEach(Slant.add);
     facade.parameters
       ..setTextureSource('lettering', signs)
       ..setTextureSource('siding', siding)

@@ -262,6 +262,7 @@ class _Preferences extends StatelessWidget {
             PictureQuality.high: 'High',
             PictureQuality.medium: 'Medium',
             PictureQuality.low: 'Low',
+            PictureQuality.lowest: 'Lowest',
           }, (v) => s.copyWith(quality: v)),
           slider('Volume', s.volume, (v) => s.copyWith(volume: v)),
           choice(

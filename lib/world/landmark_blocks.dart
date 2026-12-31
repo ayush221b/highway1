@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../core/contracts.dart';
 import '../core/features.dart';
+import '../core/lamps.dart';
 import '../core/solids.dart';
 import 'roadside/placement.dart';
 import 'clearance.dart';
@@ -59,6 +60,16 @@ class GateAlignment {
     final a = z.abs();
     final t = math.min(a, 640.08) / 640.08;
     return 82.57 - 7.57 * t * t - .02365 * math.max(0.0, a - 640.08);
+  }
+
+  /// The lamps on the deck, where `roadway` in tool/landmarks/gate.py has them.
+  Iterable<Lamp> get lamps sync* {
+    for (var i = 0; i < 176; i += 4) {
+      final z = 1320 - 2760 * i / 176, y = deck(z) + 8.72;
+      for (final x in const [-7.9, 7.9]) {
+        yield Lamp(place(x, y, z), LampKind.bridge);
+      }
+    }
   }
 
   V3 place(double x, double y, double z) {

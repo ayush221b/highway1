@@ -5,6 +5,11 @@ material {
   parameters: [
     { type: float, name: tone, default: 1 },
     { type: float, name: wetness, default: 0 },
+    // A tunnel's length and the strength of its lamps, then how far from the
+    // middle its two rows hang and how high. UV0 is metres right of the middle
+    // and past the mouth there, UV1.y metres above the road.
+    { type: vec4, name: bore, default: [0, 0, 0, 0] },
+    { type: vec4, name: rows, default: [1, 5, 0, 0] },
     { type: sampler2d, name: concrete_col, hint: default_white },
     { type: sampler2d, name: concrete_nor, hint: default_normal },
   ],
@@ -14,6 +19,40 @@ fragment {
   float Groove(float d, float r, float pixel) {
     return clamp((r + pixel - abs(d)) / (2.0 * pixel), 0.0, min(1.0, r / pixel));
   }
+
+#ifndef FLUTTER_SCENE_NO_ENVIRONMENT_BLEND
+  // The lamps of a tunnel: two rows under the crown, one lamp every six metres
+  // (TunnelLamps in lib/core/lamps.dart). Each shines down, most straight below
+  // it, so this is their light on a surface at x metres right of the middle, y
+  // above the road and s past the mouth, facing n across the bore. Four lamps
+  // of each row are enough: the light of the next is lost in the rest, and what
+  // comes in on one side goes out on the other without a step.
+  // No lower picture level mixes two skies, so none of them has this.
+  float Lamplight(vec2 at, highp float s, vec2 n, vec2 row, highp float far) {
+    highp float k = floor((s - 3.0) / 6.0);
+    float past = s - 3.0 - 6.0 * k;
+    vec4 along = vec4(-6.0, 0.0, 6.0, 12.0) - past;
+    // A lamp is long and not a point: this rounds off its light close by.
+    along *= along;
+    along *= along / (along + 1.1);
+    vec4 which = vec4(k - 1.0, k, k + 1.0, k + 2.0);
+    vec4 there = step(vec4(0.0), which) * step(which * 6.0 + 3.0, vec4(far));
+    float up = max(row.y - at.y, 0.0);
+    float left = -row.x - at.x;
+    float right = row.x - at.x;
+    vec4 a = left * left + up * up + 0.6 + along;
+    vec4 b = right * right + up * up + 0.6 + along;
+    float light = max(dot(n, vec2(left, up)), 0.0) * dot(there, inversesqrt(a) / (a * a))
+                + max(dot(n, vec2(right, up)), 0.0) * dot(there, inversesqrt(b) / (b * b));
+    return light * up * up;
+  }
+
+  // The share of the sky that still reaches this far in.
+  float Daylight(highp float s, highp float far) {
+    float t = clamp(min(s, far - s) / 52.0, 0.0, 1.0);
+    return 1.0 - 0.93 * t * t * (3.0 - 2.0 * t);
+  }
+#endif
 
   void Surface(inout MaterialInputs material) {
     highp vec3 p = GetWorldPosition();
@@ -55,6 +94,10 @@ fragment {
         material.roughness = 0.84;
       }
       material.base_color = vec4(color, 1.0);
+    } else if (GetUV1().x > 1.5) {
+      // Painted panels in a tunnel, darkened by hand towards its middle.
+      material.base_color = vec4(GetVertexColor().rgb, 1.0);
+      material.roughness = 0.86;
     } else {
       // Slabs and median have road-relative UVs. Bridge and tunnel concrete
       // keeps the existing world-space projection.
@@ -94,5 +137,16 @@ fragment {
       material.roughness = 0.9 - wet * 0.5;
       material.specular = 0.6;
     }
+#ifndef FLUTTER_SCENE_NO_ENVIRONMENT_BLEND
+    if (material_params.bore.y > 0.0) {
+      if (GetUV1().x > 1.5) material.base_color.rgb /= GetVertexColor().a;
+      float across = -sign(uv.x) * sqrt(max(0.0, 1.0 - n.y * n.y));
+      float lamps = Lamplight(vec2(uv.x, GetUV1().y), uv.y, vec2(across, n.y),
+                              material_params.rows.xy, material_params.bore.x);
+      material.emissive = material.base_color.rgb * vec3(1.0, 0.905, 0.736)
+                        * (material_params.bore.y * (lamps + 0.0035 - 0.004 * min(n.y, 0.0)));
+      material.occlusion = Daylight(uv.y, material_params.bore.x);
+    }
+#endif
   }
 }

@@ -558,7 +558,7 @@ class SignalLightsView {
 
   void update(
     Iterable<SignalHeadInstance> heads,
-    Iterable<LampGlowInstance> lamps,
+    Iterable<V3> lamps,
     V3 eye,
     V3 origin,
     double time,
@@ -612,18 +612,37 @@ class SignalLightsView {
     // Street-lamp glowing diffusers at dusk & night.
     if (night > 0.08) {
       const lampReachSq = 320.0 * 320.0;
+      final col = vm.Vector4(_lampCol.r, _lampCol.g, _lampCol.b, night * 1.4);
       for (final l in lamps) {
-        final dx = l.worldPos.x - eye.x, dz = l.worldPos.z - eye.z;
-        if (dx * dx + dz * dz > lampReachSq) continue;
-        final m =
-            vm.Matrix4.translationValues(
-                l.worldPos.x - origin.x,
-                l.worldPos.y - origin.y,
-                l.worldPos.z - origin.z,
-              )
-              ..rotateX(math.pi * 0.5)
-              ..scaleByDouble(0.42, 0.24, 0.24, 1);
-        put(m, vm.Vector4(_lampCol.r, _lampCol.g, _lampCol.b, night * 1.4));
+        final dx = l.x - eye.x, dz = l.z - eye.z;
+        final distSq = dx * dx + dz * dz;
+        if (distSq > lampReachSq) continue;
+        // A flat glass is a line from down the street. The bowl of a real one
+        // hangs below its hood and shines at whoever looks up at it.
+        final to = (eye - l).unit, n = (to - const V3(0, .7, 0)).unit;
+        final r = const V3(0, 1, 0).cross(n).unit, u = n.cross(r);
+        final s = 1 + math.sqrt(distSq) * .008, w = .42 * s, h = .27 * s;
+        put(
+          vm.Matrix4(
+            r.x * w,
+            r.y * w,
+            r.z * w,
+            0, //
+            u.x * h,
+            u.y * h,
+            u.z * h,
+            0,
+            -n.x,
+            -n.y,
+            -n.z,
+            0,
+            l.x - origin.x,
+            l.y - origin.y,
+            l.z - origin.z,
+            1,
+          ),
+          col,
+        );
       }
     }
 

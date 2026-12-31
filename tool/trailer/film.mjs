@@ -3,7 +3,7 @@
 // usage: node film.mjs <build> <out dir> [size=1920x1080] [fps=60] [sub=12] [shutter=.6] [still=<s>[,<s>]] <shot> [shot]...
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), need = createRequire(process.env.MODULES ? process.env.MODULES + '/x.js' : here + '/../x.js'), pp = need('puppeteer-core'), puppeteer = pp.default ?? pp;
-const { browserLock } = await import(process.env.LOCK ?? path.join(here, '../browser_lock.mjs'));
+const { browserLock, closeBrowser = b => b.close() } = await import(process.env.LOCK ?? path.join(here, '../browser_lock.mjs'));
 const args = process.argv.slice(2), set = Object.fromEntries(args.filter(a => /^\w+=/.test(a)).map(a => a.split('='))), [build, out, ...names] = args.filter(a => !/^\w+=/.test(a));
 const [W, H] = (set.size ?? '1920x1080').split('x').map(Number), fps = +(set.fps ?? 60), sub = +(set.sub ?? 12), shutter = +(set.shutter ?? .6), route = process.env.ROUTE ?? path.join(here, '../../route_data'); fs.mkdirSync(out, { recursive: true });
 const ffmpeg = fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg', mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -31,7 +31,7 @@ try {
     const told = await p.evaluate((o) => globalThis.crew.film(o), { seconds, fps, sub: sub === 14 ? shot.sub ?? sub : sub, shutter: shot.shutter ?? shutter, stills }); if (ff) { ff.stdin.end(); await new Promise(r => ff.on('close', r)); }
     console.log(name.padEnd(12), JSON.stringify(told), ((Date.now() - began) / 1000).toFixed(0) + ' s'); await p.close();
   }
-} catch (e) { console.log('FAILED', e.message); process.exitCode = 1; } finally { await b.close(); process.exit(); }
+} catch (e) { console.log('FAILED', e.message); process.exitCode = 1; } finally { await closeBrowser(b); process.exit(); }
 
 /** Runs in the page before anything else: time belongs to the film, and every finished picture is handed over. */
 function clock() {

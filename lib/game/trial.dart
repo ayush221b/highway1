@@ -72,9 +72,15 @@ class Trial {
     if (_number('detail') case final v?) g.world.groundDetail(v);
     if (_number('looks') case final v?) Slant.looks = v.round();
     if (!on('cube')) g.carView.localReflections = false;
+    if (_number('bulbs') case final v?) g.lamps.most = v.round();
+    g.lamps.spread = _number('spread') ?? 1;
     if (_number('hour') case final v?) g.conditions.hour = v;
     if (Weather.values.asNameMap()[_ask['weather']] case final v?) {
       g.conditions.weather = v;
+    }
+    if (_number('wet') case final v? when v != g.conditions.wetness) {
+      g.conditions.wetness = v;
+      g.sky.settle(g.conditions);
     }
     if (_number('grass') case final v?) g.world.growth.reach = v;
     for (final bed in g.world.growth.beds) {

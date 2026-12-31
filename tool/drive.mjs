@@ -1,6 +1,6 @@
 // Carries the car down the route in the real game and reports gaps, hitches and memory.
 // usage: node tool/drive.mjs <build> <shots dir> <from m> <to m> <metres per second> [picture every m] [extra query]
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { execSync } from 'node:child_process'; import puppeteer from 'puppeteer-core';
 const [root, out, from, to, speed, every = 5000, extra = ''] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' }; let missing = new Map();
@@ -16,4 +16,4 @@ try { const p = await b.newPage(), logs = new Set(); p.on('console', m => { if (
     if (r.s >= next) { await p.screenshot({ path: path.join(out, `km${String(Math.round(r.s / 1000)).padStart(3, '0')}.jpg`), type: 'jpeg', quality: 80 }); await p.evaluate(() => { globalThis.__gaps.length = 0; }); next = r.s + +every; }
     still = r.s === last ? still + 1 : 0; last = r.s; if (r.s >= +to || still > 20) { all.sort((a, b) => a - b); const q = f => all[Math.floor(all.length * f)]?.toFixed(1);
       console.log(JSON.stringify({ km: [+from / 1000, r.s / 1000], minutes: +((Date.now() - t0) / 60000).toFixed(1), stopped: still > 20, frames: all.length, noGround: r.bare, noRoad: r.roadless, p50: q(.5), p95: q(.95), p99: q(.99), over20ms: (100 * all.filter(v => v > 20).length / all.length).toFixed(2) + '%', over50ms: all.filter(v => v > 50).length, heapMB: [mem[0], Math.max(...mem), mem.at(-1)], rssGB: [+big.toFixed(2), +rss().toFixed(2)], tiles: r.tiles, patches: r.patches })); console.log('hitches km,ms', JSON.stringify(worst.slice(0, 20))); console.log('missing files', missing.size, [...missing.keys()].filter(k => !/\.(b|p|s\.png)$/.test(k)).length); if (logs.size) console.log([...logs].slice(0, 6).join('\n')); break; } }
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }

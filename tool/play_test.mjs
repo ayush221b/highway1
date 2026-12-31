@@ -1,6 +1,6 @@
 // Plays the built game with real key presses and checks what happens. usage: node tool/play_test.mjs <build> <shots dir>
 import { at } from './route/places.mjs';
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 const [root, out] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -413,4 +413,4 @@ try {
     s.phase === 'driving' && (await events('secret_found')).length === 1);
   ok('only game-server requests', external.length === 0, external.slice(0, 3).join(' '));
   const log = await p.evaluate(() => JSON.parse(localStorage.getItem('highway1.log') ?? '[]').map(e => e.event)); ok('play is logged on the device', ['game_open', 'drive_start', 'camera', 'back_on_road', 'photo_mode', 'setting', 'drive_end', 'route_finished', 'destination', 'arrived', 'skip', 'save', 'load', 'map'].every(e => log.includes(e)), [...new Set(log)].join(' ')); ok('no errors', errors.length === 0, errors.slice(0, 3).join(' | '));
-} finally { await b.close(); srv.close(); } console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);
+} finally { await closeBrowser(b); srv.close(); } console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

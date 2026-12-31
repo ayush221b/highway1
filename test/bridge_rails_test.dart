@@ -13,8 +13,10 @@ import 'package:highway1/world/landmarks.dart';
 import 'ground_fit_test.dart' show loadRoads;
 
 void main() {
+  final data = Platform.environment['ROUTE'] ?? 'route_data';
+  final skip = File('$data/road.json').existsSync() ? false : 'needs route_data';
   test('nothing solid on the Golden Gate Bridge reaches into the lanes', () {
-    final (south, _) = loadRoads(Platform.environment['ROUTE'] ?? 'route_data');
+    final (south, _) = loadRoads(data);
     const dir = 'assets/world/landmarks';
     final site = (jsonDecode(
       File('$dir/sites.json').readAsStringSync(),
@@ -70,7 +72,7 @@ void main() {
     // Straight 40 m railings used to stand in the lane on the approach.
     expect(worst(false), greaterThan(.25));
     expect(worst(true), lessThan(.06));
-  });
+  }, skip: skip);
 
   test('pieces cover the whole outline and no more', () {
     final parts = alongRoad([(9.2, -40), (9.4, -40), (9.4, 0), (9.2, 0)]);

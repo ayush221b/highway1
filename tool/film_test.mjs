@@ -1,5 +1,5 @@
 // Plays the opening in the built game: pictures at key moments, and frame times. usage: node tool/film_test.mjs <build> <pictures dir> [seconds,seconds,...]
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 const [root, out, at] = process.argv.slice(2), R = process.env.ROUTE ?? 'route_data', [W, H, D] = (process.env.SIZE ?? '1720x720@1').split(/[x@]/).map(Number); fs.mkdirSync(out, { recursive: true });
 const times = (at ?? '1.5,4.2,5.8,7.3,8.5,9.9,10.9,12.1,13.2,15.8,17.0,18.4,19.4,20.2,20.9,21.7,22.8,25.2,26.5,28.0,29.3,31.3,32.7,34.4,35.8,37.8,39.1,40.5,41.5,42.6,43.5,44.6,45.7,47.4,48.3,48.9,50.3,55.0').split(',').map(Number);
@@ -21,4 +21,4 @@ try {
   steps.sort((a, b) => a - b); if (steps.length) console.log('uneven motion: p50', steps[steps.length >> 1].toFixed(1), 'p99', steps[Math.floor(steps.length * .99)].toFixed(1), 'ms per frame; slow frames at', slow.join(', ') || 'none');
   if (process.env.QUIET) for (const x of m) if (x[1] > .5) sync.push([x[1], x[2]]);
   const played = sync.filter(x => x[1] > 0), apart = Math.max(0, ...played.map(([a, c]) => Math.abs(a - c))); console.log(played.length ? `music and picture at most ${(apart * 1000).toFixed(0)} ms apart in ${played.length} looks` : 'NO MUSIC'); if (logs.length) console.log([...new Set(logs)].slice(0, 5).join('\n'));
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }

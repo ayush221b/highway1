@@ -1,0 +1,152 @@
+material {
+  name: "Wire",
+  shading_model: lit,
+  blending: alpha,
+  depth_write: false,
+  render_order: -1,
+  culling: back,
+  parameters: [
+    { type: float, name: pixel, default: 0.0008 },
+    { type: float, name: glow, default: 0 },
+    { type: sampler2d, name: paint, hint: default_white },
+    { type: sampler2d, name: lights, hint: default_black },
+  ],
+}
+
+// One flat strip for each bar, always turned to the camera and never narrower
+// than a pixel. How much of each pixel the bar really covers becomes its
+// alpha, so a cable a third of a pixel wide is a whole line at a third of its
+// strength. Corners, see lib/world/thin.dart:
+//   position      the middle of the bar's end
+//   normal        from there to one side of the bar
+//   tangent       along the bar; w is half its size the other way
+//   uv1           x: which edge of the strip, -1 or 1; y: 1 for a round bar
+//   color         of a round bar; the others have only their paint
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    mat3 turn = mat3(vertex.model_transform);
+    vec3 one = turn * vertex.normal, along = normalize(turn * vertex.tangent.xyz);
+    float a = max(length(one), 0.00001), b = vertex.tangent.w;
+    one /= a;
+    highp vec3 view = vertex.camera_position - vertex.world_position;
+    highp float far = max(length(view), 0.01);
+    highp vec3 across = cross(along, view);
+    vec3 side = across / max(length(across), 0.0001);
+    vec3 front = cross(side, along);
+    // The two sides of the bar that show, turned to face the camera, and the
+    // width each one takes up, the wider first.
+    vec3 other = cross(along, one);
+    if (abs(dot(other, front)) * a > abs(dot(one, front)) * b) {
+      vec3 was = one;
+      one = other;
+      other = was;
+      float half_size = a;
+      a = b;
+      b = half_size;
+    }
+    one *= dot(one, front) < 0.0 ? -1.0 : 1.0;
+    other *= dot(other, front) < 0.0 ? -1.0 : 1.0;
+    float wideOne = dot(one, front) * b, wideOther = dot(other, front) * a;
+    bool tube = vertex.uv1.y > 0.5;
+    float turned = tube || dot(one, side) >= 0.0 ? 1.0 : -1.0;
+    float half_width = tube ? a : wideOne + wideOther;
+    highp float pixel = material_params.pixel * far;
+    // While the bar itself is drawn (landmark.fmat) the strip lies inside it
+    // and only softens its edges. Later it comes forward a little, for bars
+    // that stand half inside a wall.
+    float gone = 1.0 - smoothstep(3.0, 5.0, 2.0 * half_width / pixel);
+    vec3 toward = view / far;
+    float deep = (dot(one, front) * a + dot(other, front) * b) / max(dot(front, toward), 0.15);
+    float edge = vertex.uv1.x * (max(half_width, 0.5 * pixel) + pixel);
+    // The two edges of a square bar are not equally far away.
+    float slant = tube ? 0.0 : vertex.uv1.x * turned * (dot(one, front) * a - dot(other, front) * b) * (1.0 - gone);
+    vertex.world_position += side * edge + front * slant + toward * gone * min(0.35 * deep + 0.0004 * far, 0.5 * far);
+    // The engine looks for shadows a little way out along this normal, and so
+    // not inside the bar: at each edge, out from the side that ends there.
+    float second = smoothstep(0.0, 0.2, wideOther / max(wideOne + wideOther, 0.000001));
+    vertex.world_normal = tube ? front : vertex.uv1.x * turned > 0.0 ? one : normalize(mix(one, other, second));
+    if (!tube) vertex.color = vec4(one, 1.0);
+    // Where the first side ends and the other begins, the first towards the
+    // edge that `turned` makes positive; far outside for a round bar.
+    vertex.world_tangent = vec4(along, tube ? 1000.0 : half_width - 2.0 * wideOne);
+    vertex.uv1 = vec2(edge * turned, half_width);
+  }
+}
+
+fragment {
+  // Which way the two sides of the bar face.
+  vec3 First() { return normalize(GetVertexColor().rgb); }
+  vec3 Other(vec3 view) {
+    vec3 n = cross(GetWorldTangent().xyz, First());
+    return dot(n, view) < 0.0 ? -n : n;
+  }
+
+  void Surface(inout MaterialInputs material) {
+    // Everything here is in pixels.
+    highp vec2 strip = GetUV1();
+    highp float pixel = max(length(vec2(dFdx(strip.x), dFdy(strip.x))), 0.000001);
+    highp float x = strip.x / pixel, h = strip.y / pixel;
+    float cover = clamp(max(h, 0.5) + 0.5 - abs(x), 0.0, 1.0) * min(1.0, 2.0 * h);
+    // One flat colour from the small end of the paint's mip chain.
+    vec2 uv = GetUV0();
+    bool tube = GetWorldTangent().w > 500.0;
+    material.base_color = vec4(SRGBToLinear(textureLod(paint, uv, 6.0).rgb) * (tube ? GetVertexColor().rgb : vec3(1.0)), cover);
+    material.emissive = SRGBToLinear(textureLod(lights, uv, 6.0).rgb) * material_params.glow;
+    material.metallic = 0.0;
+    material.roughness = 0.74;
+    vec3 view = GetViewDirection();
+    if (tube) {
+      // Round it off once it is wide enough to see that.
+      float round_off = smoothstep(0.75, 2.0, h);
+      float t = clamp(x / max(h, 0.5), -0.95, 0.95) * round_off;
+      vec3 front = GetWorldNormal();
+      material.normal = normalize(front * sqrt(1.0 - t * t) + cross(GetWorldTangent().xyz, front) * t);
+      material.debug = vec3(round_off, 1.0, 0.0);
+    } else {
+      // How much of what this pixel sees of the bar is the first of its sides.
+      highp float split = GetWorldTangent().w / pixel;
+      highp float low = clamp(x - 0.5, -h, h), high = clamp(x + 0.5, -h, h);
+      float whole = clamp(0.5 - 0.5 * split / max(h, 0.0001), 0.0, 1.0);
+      float here = clamp((high - max(low, split)) / max(high - low, 0.0001), 0.0, 1.0);
+      float share = mix(whole, here, high - low > 0.01 ? smoothstep(0.5, 1.0, h) : 0.0);
+      material.normal = normalize(First() * share + Other(view) * (1.0 - share));
+      material.debug = vec3(share, 0.0, 0.0);
+    }
+  }
+
+  // Each side of the bar is lit as itself. The average normal would leave a
+  // bar dark whose one side is in full sun. Surface() leaves what it takes in
+  // `debug`: Direct3D cannot take derivatives in here.
+  LightTerms Light(MaterialInputs material, LightContext light) {
+    float facing = dot(material.normal, light.light_vector), k = material.debug.x;
+    float round_bar = mix(0.785 * pow(clamp(0.5 + 0.5 * facing, 0.0, 1.0), 1.65), max(facing, 0.0), k);
+    float square_bar = k * max(dot(First(), light.light_vector), 0.0) +
+                       (1.0 - k) * max(dot(Other(light.view), light.light_vector), 0.0);
+    // The engine leaves the sun out where GetWorldNormal() is turned from it,
+    // but here that is only one of the two sides.
+    vec3 incoming = light.type == 0.0 ? light.color * light.shadow : light.radiance;
+    LightTerms terms;
+    terms.diffuse = light.area_diffuse + material.base_color.rgb * incoming * mix(square_bar, round_bar, material.debug.y) * 0.31831;
+    terms.specular = vec3(0.0);
+    return terms;
+  }
+
+  // Blending happens before the picture is exposed. There a bright sky counts
+  // for more than it does on the screen, and most of all its blue: a black
+  // wire half a pixel wide would come out pale and blue. So each colour gets
+  // the share that looks right once it is exposed. What is behind the bar is
+  // guessed from the light that falls on it. For black wires and dark ropes
+  // that is the sky, though the blue is only half made up for: a wire in front
+  // of a dark tree would glow. Behind a bright rail may be a dark rope, so
+  // there the colours are left alone.
+  vec4 Composite(MaterialInputs material, LightingResult result) {
+    vec3 bar = result.direct_diffuse + result.direct_specular + result.indirect_diffuse + result.indirect_specular + result.emissive;
+    vec3 around = result.indirect_diffuse / max(material.base_color.rgb, vec3(0.01));
+    float dark = 1.0 - smoothstep(0.08, 0.13, dot(material.base_color.rgb, vec3(0.2, 0.7, 0.1)));
+    vec3 behind = around * (1.0 + dark);
+    vec3 weight = (1.0 + 1.2 * behind) / (1.0 + 1.2 * bar);
+    vec3 share = result.alpha * weight / (1.0 + result.alpha * (weight - 1.0));
+    float cover = mix(dot(share, vec3(0.3333)), max(share.r, max(share.g, share.b)), 0.5 * dark);
+    return vec4(bar * share + behind * max(cover - share, vec3(0.0)) * dark, cover);
+  }
+}

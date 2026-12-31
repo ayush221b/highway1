@@ -12,3 +12,12 @@ export async function browserLock() {
   const free = () => { try { if (+fs.readFileSync(file, 'utf8') === process.pid) fs.rmSync(file); } catch {} };
   process.on('exit', free); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1));
 }
+
+/** Closes the browser a tool started. Chrome can be gone and never say so; a tool that waits for it keeps the lock. */
+export async function closeBrowser(b, limit = 10000) {
+  let timer; const late = new Promise(r => { timer = setTimeout(r, limit, true); });
+  if (await Promise.race([b.close().then(() => false, () => true), late])) b.process()?.kill('SIGKILL');
+  clearTimeout(timer);
+  // Whatever the tool still has to say takes no time. This only runs if something holds it open.
+  setTimeout(() => process.exit(process.exitCode ?? 0), 5000).unref();
+}

@@ -199,6 +199,11 @@ class Atmosphere {
   /// For the world viewer's manual lighting study.
   double? bearingOverride;
 
+  /// The share of the sky that reaches the car, less than 1 in a tunnel, and
+  /// how strongly the lamps there are thrown back by the walls and the road.
+  double shade = 1, thrown = 0;
+  static final _lamplit = vm.Vector3(1, .89, .71);
+
   late SkyState _state;
   double get night => _state.night;
   double get wetness => _state.wetness;
@@ -393,8 +398,15 @@ class Atmosphere {
         (.190 + .035 * _regWarmth - .085 * _regRedwood - .015 * _regCool),
         (.161 + .015 * _regWarmth - .005 * _regRedwood),
         (.119 - .025 * _regWarmth - .042 * _regRedwood + .012 * _regCool),
-      )
-      ..intensity = lightLevel * (1 - .54 * night);
+      );
+    final open = lightLevel * (1 - .54 * night) * shade;
+    _bounce
+      ..skyColor.scale(open)
+      ..groundColor.scale(open);
+    // Walls and road, warm from the lamps, from all sides and least from above.
+    _bounce
+      ..skyColor.add(_lamplit * (.10 * thrown))
+      ..groundColor.add(_lamplit * (.15 * thrown));
     final bloom = (.095 * sunset + .07 * night) * _quality;
     fog.x *= 1 - night * .52;
     fog.y *= 1 - night * .29;
@@ -431,7 +443,7 @@ class Atmosphere {
     final southClear = 1.0 - 0.36 * _regWarmth;
     for (final env in [_base, _other]) {
       env
-        ..environmentIntensity = lightLevel * (.82 + .18 * night)
+        ..environmentIntensity = lightLevel * (.82 + .18 * night) * shade
         ..exposure = math.max(
           .2,
           s.exposure + _exposureBias + _regExposure * (1 - night),

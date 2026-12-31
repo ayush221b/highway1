@@ -1,0 +1,43 @@
+material {
+  name: "Landmark",
+  shading_model: lit,
+  depth_write: true,
+  culling: none,
+  vertex_displaces_position: false,
+  parameters: [
+    { type: float, name: pixel, default: 0.0008 },
+    { type: float, name: glow, default: 0 },
+    { type: sampler2d, name: paint, hint: default_white },
+    { type: sampler2d, name: lights, hint: default_black },
+  ],
+}
+
+vertex {
+  // Bars, cables and rails (see lib/world/thin.dart) shrink to nothing once
+  // they are a few pixels wide, and wire.fmat draws them from there on. The
+  // tangent leads from this corner to the middle of its bar; its w is the
+  // bar's width, negative for a flat slat and nothing for all other faces.
+  // Shadows are drawn without this and keep the true width.
+  void Vertex(inout VertexInputs vertex) {
+    float wide = vertex.tangent.w;
+    if (wide != 0.0) {
+      vec3 inward = mat3(vertex.model_transform) * vertex.tangent.xyz;
+      highp vec3 view = vertex.camera_position - vertex.world_position;
+      highp float far = max(length(view), 0.01);
+      // A slat seen from the side is thinner than it is.
+      if (wide < 0.0) wide = 2.0 * length(inward - view * (dot(inward, view) / (far * far)));
+      vertex.world_position += inward * (1.0 - smoothstep(3.0, 5.0, wide / (material_params.pixel * far)));
+    }
+    vertex.world_tangent = vec4(0.0);
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    highp vec2 uv = GetUV0();
+    material.base_color = vec4(SRGBToLinear(texture(paint, uv).rgb), 1.0);
+    material.emissive = SRGBToLinear(texture(lights, uv).rgb) * material_params.glow;
+    material.metallic = 0.0;
+    material.roughness = 0.74;
+  }
+}

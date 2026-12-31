@@ -11,9 +11,12 @@ import 'package:vector_math/vector_math.dart' as vm;
 import '../core/contracts.dart';
 import '../core/road_bed.dart';
 import '../core/features.dart';
+import '../core/lamps.dart';
 import '../core/solids.dart';
 import 'landmark_blocks.dart';
 import 'clearance.dart';
+import 'roadside/geometry.dart' show speck;
+import 'thin.dart';
 import 'work_queue.dart';
 
 export 'landmark_blocks.dart';
@@ -71,6 +74,11 @@ class _Site extends LandmarkSite {
   bool grounded = false;
   int generation = 0;
 
+  /// Where the camera was when the thin parts were put in order, and for how
+  /// long it has been looking back that way.
+  V3 seenFrom = V3.zero;
+  double turned = 0;
+
   void move(Node node, V3 origin) {
     final p = anchor - origin;
     node.position = vm.Vector3(p.x, p.y, p.z);
@@ -86,15 +94,19 @@ class Landmarks {
     this._height,
     this._blocks,
     this._material,
+    this._strips,
     this._sites,
     this._features,
     this._clearance,
   );
   final Node _root;
+  final Node _ready = Node(name: 'Landmark shaders');
   final WorkQueue _work;
   final double? Function(double, double) _height;
   final BlockMap _blocks;
-  final PhysicallyBasedMaterial _material;
+
+  /// The paint, and the same paint on whatever is too thin for a mesh.
+  final FmatMaterial _material, _strips;
   final PhysicallyBasedMaterial _beaconMat = PhysicallyBasedMaterial()
     ..baseColorFactor = vm.Vector4(1, .90, .62, .08)
     ..emissiveFactor = vm.Vector4(2.4, 2.0, 1.1, 1)
@@ -107,6 +119,8 @@ class Landmarks {
   final RoadFeatures _features;
   final Clearance _clearance;
   V3? _origin;
+  V3 _eye = V3.zero;
+  double _time = 0;
   double _night = -1;
 
   FmatMaterial? _fallMat;
@@ -217,20 +231,21 @@ class Landmarks {
     RoadFeatures features,
     Clearance clearance,
   ) async {
-    final (table, index, color, light) = await (
+    final (table, index, color, light, material, strips) = await (
       rootBundle.loadString('$_dir/sites.json'),
       rootBundle.load('$_dir/streets.idx'),
       Texture2D.fromAsset('$_dir/paint.jpg'),
       Texture2D.fromAsset('$_dir/night.png'),
+      loadFmatMaterial('assets/materials/landmark.fmat'),
+      loadFmatMaterial('assets/materials/wire.fmat'),
     ).wait;
     final data = jsonDecode(table) as Map<String, dynamic>;
     reserveLandmarks(index, data, road, features, clearance);
-    final material = PhysicallyBasedMaterial()
-      ..baseColorTexture = color
-      ..emissiveTexture = light
-      ..metallicFactor = 0
-      ..roughnessFactor = .74
-      ..doubleSided = true;
+    for (final paint in [material, strips].map(Thin.watch)) {
+      paint.parameters
+        ..setTextureSource('paint', color)
+        ..setTextureSource('lights', light);
+    }
     final sites = [
       for (final e in data.entries) _Site(e.key, e.value)..align(road),
     ];
@@ -240,10 +255,12 @@ class Landmarks {
       height,
       blocks,
       material,
+      strips,
       sites,
       features,
       clearance,
     ).._fallMat = await loadFmatMaterial('assets/materials/fall.fmat');
+    root.add(marks._ready..addAll([material, strips].map(speck)));
     for (final site in sites) {
       final rings = data[site.name]['footprints'] as List?;
       if (rings == null) continue;
@@ -269,6 +286,10 @@ class Landmarks {
     return marks;
   }
 
+  /// The lamps on the deck of the Golden Gate Bridge.
+  Iterable<Lamp> get lamps =>
+      _sites.firstWhere((s) => s.name == 'gate').gate?.lamps ?? const [];
+
   final _footprints = BlockMap();
   late final _island = _sites.firstWhere((s) => s.name == 'alcatraz');
 
@@ -283,7 +304,17 @@ class Landmarks {
     return _footprints.near(p.x, p.z, 0).any((b) => b.out(p.x, p.z) != null);
   }
 
-  void update(V3 eye, V3 origin, double night, {V3? prepare, double time = 0}) {
+  void update(
+    V3 eye,
+    V3 origin,
+    double night, {
+    V3? prepare,
+    double time = 0,
+    V3 looking = V3.zero,
+  }) {
+    final passed = (time - _time).clamp(0.0, .1);
+    _time = time;
+    _eye = eye;
     if (_fallMat?.parameters case final fall?) {
       fall
         ..setFloat('time', time % 600)
@@ -291,13 +322,15 @@ class Landmarks {
     }
     if ((night - _night).abs() > .004) {
       _night = night;
-      final power = night * night * 5.5;
-      _material.emissiveFactor = vm.Vector4(power, power, power, 1);
+      for (final paint in [_material, _strips]) {
+        paint.parameters.setFloat('glow', night * night * 5.5);
+      }
       final beam = .30 + .70 * night;
       _beaconMat
         ..baseColorFactor = vm.Vector4(1, .90, .62, .055 + .075 * beam)
         ..emissiveFactor = vm.Vector4(2.6 * beam, 2.1 * beam, 1.1 * beam, 1);
     }
+    if (_ready.visible && time > .3) _ready.visible = false;
     for (final site in _sites) {
       double dist(V3 p) {
         final x = site.anchor.x - p.x, z = site.anchor.z - p.z;
@@ -329,7 +362,18 @@ class Landmarks {
         beam.localTransform = vm.Matrix4.translationValues(0, 32.1, 0)
           ..rotateY(time * .85);
       }
-      if (level == site.wanted) continue;
+      if (level == site.wanted) {
+        // Driving on keeps the order right. Turning round on the bridge puts
+        // the near ropes behind the far ones: do it again from here.
+        final back = site.seenFrom - eye;
+        final turned = back.length > 80 && looking.dot(back.unit) > .5;
+        site.turned = turned ? site.turned + passed : 0;
+        if (site.turned > 1 && level != null && level == site.visible) {
+          site.turned = 0;
+          unawaited(_request(site, level, ++site.generation));
+        }
+        continue;
+      }
       site.wanted = level;
       final ticket = ++site.generation;
       if (level == null) {
@@ -358,7 +402,11 @@ class Landmarks {
       if (!keep()) return;
       final node = Node(name: site.name);
       final blocks = <Block>[];
-      await _work.finish(_decode(site, node, blocks, bytes), keep: keep);
+      final eye = site.seenFrom = _eye;
+      await _work.finish(
+        _decode(site, level, node, blocks, bytes, eye),
+        keep: keep,
+      );
       if (!keep()) return;
       _drop(site);
       if (node.children.isEmpty) return;
@@ -392,9 +440,11 @@ class Landmarks {
 
   Iterable<void> _decode(
     _Site site,
+    int level,
     Node node,
     List<Block> blocks,
     ByteData data,
+    V3 eye,
   ) sync* {
     const le = Endian.little;
     var cursor = 0;
@@ -435,6 +485,7 @@ class Landmarks {
     final excluded = <Block>[];
     if (!site.fit(_clearance, blocks, omitted: excluded)) return;
     cursor = stream.cursor;
+    final thin = <Bar>[], thinPaint = <int>[];
     while (remaining > 0) {
       final n = u16(), faces = u16();
       if (faces == 0 || faces > 1536 || faces > remaining) {
@@ -448,12 +499,27 @@ class Landmarks {
         if (site.gate != null) omitted.add(stream.omitted(x, z));
         if (i % 384 == 383) yield null;
       }
+      final corners = Uint16List(faces * 4), paints = Uint8List(faces);
+      for (var i = 0; i < faces; i++) {
+        for (var k = 0; k < 4; k++) {
+          corners[i * 4 + k] = u16();
+        }
+        paints[i] = u8();
+      }
+      final bars = Bars.find(points, corners, level: level);
+      yield null;
+      // A few posts are not worth one more thing to draw.
+      final fine = bars.all.length >= 8;
+      final done = <Bar>{};
       final pos = Float32List(faces * 12), nor = Float32List(faces * 12);
       final uv = Float32List(faces * 8);
+      final inward = fine ? Float32List(faces * 16) : null;
       final indices = Uint32List(faces * 6);
       int used = 0, vertex = 0;
       for (var i = 0; i < faces; i++) {
-        final a = u16(), b = u16(), c = u16(), d = u16(), paint = u8();
+        final a = corners[i * 4], b = corners[i * 4 + 1];
+        final c = corners[i * 4 + 2], d = corners[i * 4 + 3];
+        final paint = paints[i];
         if (omitted.isNotEmpty &&
             omitted[a] &&
             omitted[b] &&
@@ -478,6 +544,11 @@ class Landmarks {
             .cross(points[c] - points[a])
             .unit;
         final u = (paint % 8) / 8, v = (paint ~/ 8) / 12;
+        final bar = fine ? bars.of(i) : null;
+        if (bar != null && !bar.collar && done.add(bar)) {
+          thin.add(bar);
+          thinPaint.add(paint);
+        }
         void put(int j, double s, double t) {
           final p = points[j], k = vertex * 3;
           pos[k] = p.x;
@@ -488,6 +559,15 @@ class Landmarks {
           nor[k + 2] = normal.z;
           uv[vertex * 2] = u + s / 1024;
           uv[vertex * 2 + 1] = v + t / 1536;
+          if (bar != null) {
+            final to = bars.middle(bar, j) - p;
+            inward!.setAll(vertex * 4, [
+              to.x,
+              to.y,
+              to.z,
+              bar.flat ? -bar.wide : bar.wide,
+            ]);
+          }
           vertex++;
         }
 
@@ -514,11 +594,39 @@ class Landmarks {
         positions: Float32List.sublistView(pos, 0, vertex * 3),
         normals: Float32List.sublistView(nor, 0, vertex * 3),
         texCoords: Float32List.sublistView(uv, 0, vertex * 2),
+        tangents: inward == null
+            ? null
+            : Float32List.sublistView(inward, 0, vertex * 4),
         indices: Uint32List.sublistView(indices, 0, used),
         retainCpuData: false,
       );
       node.add(Node(mesh: Mesh(geometry, _material))..shadowStatic = true);
       remaining -= faces;
+      yield null;
+    }
+    // One mesh after another, the farthest strips first.
+    final order = Strips.farthestFirst([
+      for (final bar in thin) bar.middle,
+    ], eye - site.anchor);
+    yield null;
+    const most = 6000;
+    for (var from = 0; from < order.length; from += most) {
+      final to = math.min(from + most, order.length);
+      final strips = Strips(capacity: to - from);
+      for (var i = from; i < to; i++) {
+        final bar = thin[order[i]], paint = thinPaint[order[i]];
+        strips.add(
+          bar.a,
+          bar.b,
+          round: bar.round,
+          u: (paint % 8 + .5) / 8,
+          v: (paint ~/ 8 + .5) / 12,
+        );
+        if (i % 1024 == 1023) yield null;
+      }
+      node.add(
+        strips.node('${site.name} cables', _strips)..renderOrder = from / most,
+      );
       yield null;
     }
     if (cursor != data.lengthInBytes) {

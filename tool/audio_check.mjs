@@ -2,7 +2,7 @@
 //   npm install --prefix tool puppeteer-core
 //   flutter build web --wasm --no-web-resources-cdn -t lib/audio/demo.dart
 //   node tool/audio_check.mjs [build/web]
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -100,7 +100,7 @@ await browserLock();
   assert(under.bright < wading.bright * .35, 'under water should sound muffled');
   console.log('PASS: 20 s stereo, 48 kHz, 1,200 frames, and the beach');
 } finally {
-  await browser?.close();
+  if (browser) await closeBrowser(browser);
   server.close();
   fs.rmSync(profile, { recursive: true, force: true });
 }

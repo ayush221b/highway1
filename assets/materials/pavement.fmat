@@ -6,6 +6,18 @@ material {
   parameters: [
     { type: float, name: grove, default: 0 },
     { type: float, name: wetness, default: 0 },
+    // The tunnel nearby: its mouth and length along the road, the strength of
+    // its lamps, and whether it is close. Then how far from the middle its
+    // two rows hang, how high, and where the middle is for both carriageways.
+    // Last its mouth on the northbound one.
+    { type: vec4, name: bore, default: [0, 0, 0, 0] },
+    { type: vec4, name: rows, default: [1, 5, 0, 0] },
+    { type: float, name: mouth, default: 0 },
+    // Street lamps down a wet road: their colour and whether there are any,
+    // then the eight nearest, each where it is and how strong.
+    { type: vec4, name: streak, default: [0, 0, 0, 0] },
+    { type: mat4, name: lamps_a },
+    { type: mat4, name: lamps_b },
     { type: sampler2d, name: asphalt_col, hint: default_white },
     { type: sampler2d, name: asphalt_nor, hint: default_normal },
   ],
@@ -23,6 +35,66 @@ fragment {
     p += dot(p, p.yzx + 33.33);
     return fract((p.xxy + p.yzz) * p.zyx);
   }
+
+#ifndef FLUTTER_SCENE_NO_ENVIRONMENT_BLEND
+  // The lamps of a tunnel: two rows under the crown, one lamp every six metres
+  // (TunnelLamps in lib/core/lamps.dart). Each shines down, most straight below
+  // it, so this is their light on a surface at x metres right of the middle, y
+  // above the road and s past the mouth, facing n across the bore. Four lamps
+  // of each row are enough: the light of the next is lost in the rest, and what
+  // comes in on one side goes out on the other without a step.
+  // No lower picture level mixes two skies, so none of them has this.
+  float Lamplight(vec2 at, highp float s, vec2 n, vec2 row, highp float far) {
+    highp float k = floor((s - 3.0) / 6.0);
+    float past = s - 3.0 - 6.0 * k;
+    vec4 along = vec4(-6.0, 0.0, 6.0, 12.0) - past;
+    // A lamp is long and not a point: this rounds off its light close by.
+    along *= along;
+    along *= along / (along + 1.1);
+    vec4 which = vec4(k - 1.0, k, k + 1.0, k + 2.0);
+    vec4 there = step(vec4(0.0), which) * step(which * 6.0 + 3.0, vec4(far));
+    float up = max(row.y - at.y, 0.0);
+    float left = -row.x - at.x;
+    float right = row.x - at.x;
+    vec4 a = left * left + up * up + 0.6 + along;
+    vec4 b = right * right + up * up + 0.6 + along;
+    float light = max(dot(n, vec2(left, up)), 0.0) * dot(there, inversesqrt(a) / (a * a))
+                + max(dot(n, vec2(right, up)), 0.0) * dot(there, inversesqrt(b) / (b * b));
+    return light * up * up;
+  }
+
+  // The streaks four street lamps draw on a wet road, from beyond the 17.6 m
+  // their light reaches (LampLights in lib/world/lamp_lights.dart). Within that
+  // the engine draws them. GGX with a short visibility term.
+  float Streaks(highp mat4 lamps, vec3 n, vec3 v, float rough) {
+    float a = rough * rough + 0.004;
+    float nv = max(dot(n, v), 0.001);
+    float light = 0.0;
+    for (int i = 0; i < 4; i++) {
+      highp vec3 to = lamps[i].xyz - GetWorldPosition();
+      highp float far = dot(to, to);
+      vec3 l = to * inversesqrt(far);
+      float nl = max(dot(n, l), 0.0);
+      // The square of the length of l + v, which gives both its cosines.
+      highp float both = 2.0 + 2.0 * dot(l, v) + 0.0001;
+      highp float d = (nl + nv) * (nl + nv) / both * (a * a - 1.0) + 1.0;
+      float edge = far / 310.0;
+      float near = clamp(1.0 - edge * edge, 0.0, 1.0);
+      float seen = 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.002);
+      float slant = max(1.0 - 0.5 * sqrt(both), 0.0);
+      float mirror = 0.04 + 0.96 * slant * slant * slant * slant * slant;
+      light += lamps[i].w * clamp(l.y - 0.04, 0.0, 0.65) * (1.0 - near * near)
+             * mirror * seen * nl * min(a * a / (3.14159 * d * d), 400.0) / far;
+    }
+    return light;
+  }
+
+  // The share of the sky that still reaches this far in.
+  float Daylight(highp float s, highp float far) {
+    float t = clamp(min(s, far - s) / 52.0, 0.0, 1.0);
+    return 1.0 - 0.93 * t * t * (3.0 - 2.0 * t);
+  }
+#endif
 
   void Surface(inout MaterialInputs material) {
     highp vec2 uv = GetUV0();
@@ -152,5 +224,25 @@ fragment {
                    material_params.grove);
     }
     material.base_color = vec4(color * (1.0 - 0.5 * wet), over > ragged ? 0.0 : 1.0);
+#ifndef FLUTTER_SCENE_NO_ENVIRONMENT_BLEND
+    highp float within = uv.y - (northbound ? material_params.mouth : material_params.bore.x);
+    // Some of the light falls on the road in front of the mouth.
+    float mouth = min(within, material_params.bore.y - within);
+    if (material_params.bore.w > 0.0 && mouth > -14.0) {
+      vec2 facing = vec2(dot(material.normal, axis), material.normal.y);
+      float middle = northbound ? material_params.rows.w : material_params.rows.z;
+      float lamps = Lamplight(vec2(x - middle, 0.0), within, facing,
+                              material_params.rows.xy, material_params.bore.y);
+      material.emissive = material.base_color.rgb * vec3(1.0, 0.905, 0.736)
+                        * (material_params.bore.z * (lamps + 0.0035 * smoothstep(-8.0, 4.0, mouth)));
+      material.occlusion = mix(1.0, Daylight(within, material_params.bore.y), material_params.bore.w);
+    }
+    if (material_params.streak.w > 0.0) {
+      vec3 v = normalize(v_viewvector), up = material.normal;
+      float rough = material.roughness;
+      material.emissive += material_params.streak.rgb * (material_params.streak.w * material.specular
+        * (Streaks(material_params.lamps_a, up, v, rough) + Streaks(material_params.lamps_b, up, v, rough)));
+    }
+#endif
   }
 }

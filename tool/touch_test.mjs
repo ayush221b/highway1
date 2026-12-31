@@ -1,6 +1,6 @@
 // The car drives itself over many stretches of the route. Anything solid it touches is in the way of players too.
 // usage: node tool/touch_test.mjs <build> <pictures dir> <seconds each> <from metres> [<from metres> ...]
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 const [root, out, secs, ...froms] = process.argv.slice(2), R = process.env.ROUTE ?? 'route_data', wait = ms => new Promise(r => setTimeout(r, ms)); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -11,5 +11,5 @@ try { for (const from of froms) { const c = await b.createBrowserContext(), p = 
     await p.goto(`http://127.0.0.1:${srv.address().port}/?go=${from}&auto=1&hour=11&weather=clear`); let s; const t0 = Date.now(); do { s = await st(); await wait(200); } while (s.phase !== 'driving' && Date.now() - t0 < 50000); const t = Date.now(), a = s.s; let last = '', stood = 0, n = 0;
     while (Date.now() - t < secs * 1000) { s = await st(); if (s.hit && s.hit !== last) { bad++; console.log(`from ${from}: touches ${s.hit} at s ${s.s}, ${s.before} mph, ${s.off} m from the lane, ${s.place}`); await p.screenshot({ path: path.join(out, `${from}-${++n}.jpg`), type: 'jpeg', quality: 80 }); } last = s.hit; if (s.mph < 2) stood++; await wait(60); }
     km += (s.s - a) / 1000; if (s.s - a < 100) { bad++; console.log(`from ${from}: moved only ${(s.s - a).toFixed(0)} m, standing ${stood} looks, ${s.phase}/${s.screen}`); await p.screenshot({ path: path.join(out, `${from}-stuck.jpg`), type: 'jpeg', quality: 80 }); } await c.close(); }
-  console.log(`${froms.length} stretches, ${km.toFixed(1)} km, ${bad} problems`); } finally { await b.close(); srv.close(); }
+  console.log(`${froms.length} stretches, ${km.toFixed(1)} km, ${bad} problems`); } finally { await closeBrowser(b); srv.close(); }
 process.exit(bad ? 1 : 0);

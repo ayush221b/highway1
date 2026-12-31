@@ -29,6 +29,7 @@ import 'sim/autopilot.dart';
 import 'ui/download_web.dart';
 import 'ui/game_ui.dart';
 import 'world/slant.dart';
+import 'world/thin.dart';
 
 /// Test hooks: ?go=place or ?go=metres starts driving at once, ?auto=1 lets the car drive
 /// itself, ?view=inside picks a camera, ?hour= and ?bare=1 hide the display.
@@ -411,6 +412,7 @@ class _GamePageState extends State<GamePage> {
     // re-rendering 6 cubemap faces every second frame.
     g.carView.localReflections = step.mirrors && g.phase != Phase.opening;
     g.world.growth.reach = step.plants;
+    g.lamps.most = step.lamps;
     g.world.patches.coarse = step.coarse;
     Slant.looks = step.looks;
   }
@@ -531,6 +533,10 @@ class _GamePageState extends State<GamePage> {
       trial.apply(_scene, g);
       if (trial.domCanvas != was) setState(() {});
     }
+    Thin.pixel = Thin.pixelOf(
+      g.camera.fov,
+      _pixels.height * _scene.renderScale * _scene.adaptiveRenderScale,
+    );
     if (g.phase == Phase.driving && !g.covered) _checkSpeed(gap, held);
     if (g.phase != Phase.travelling) _frames++;
     globalContext['spikeFrames'] = _frames.toJS;

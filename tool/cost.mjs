@@ -6,7 +6,7 @@
 //   sync   wait for the GPU after the callback, a check on the timer
 //   gpuproc, raster, other   time the browser's own threads were busy (from a trace)
 //   new picture every   with nothing waited for: what the slowest of them allows
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core'; import { execSync } from 'node:child_process';
 const [root, out, secs, ...cases] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png' };
@@ -118,4 +118,4 @@ try {
     if (logs.length) console.log('  console:', [...new Set(logs)].slice(0, 4).join('\n    ').slice(0, 800));
   }
   const g = await b.newPage(); console.log('GPU:', await g.evaluate(() => { const x = document.createElement('canvas').getContext('webgl2'); return x.getParameter(x.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL) + (x.getExtension('EXT_disjoint_timer_query_webgl2') ? ' (timer ok)' : ' (NO TIMER)'); }));
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }

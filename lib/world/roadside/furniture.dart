@@ -5,13 +5,14 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../../core/contracts.dart';
 import '../../core/features.dart';
+import '../thin.dart';
 import 'geometry.dart';
 import 'fixtures.dart';
 import 'placement.dart';
 
 /// Prototypes are built once and shared by every section.
 class Furniture {
-  Furniture(this.concrete, this.hardware) {
+  Furniture(this.concrete, this.hardware, this.wires) {
     stud = _model((m) {
       m.color = linearColor(0xa39375);
       m.box(0, -.52, 0, .157, 1.304, .196);
@@ -145,16 +146,13 @@ class Furniture {
     }, steel);
   }
   final Material concrete, hardware;
+  final FmatMaterial wires;
   final steel = PhysicallyBasedMaterial()
     ..metallicFactor = .68
     ..roughnessFactor = .36;
   final matte = PhysicallyBasedMaterial()
     ..metallicFactor = 0
     ..roughnessFactor = .86;
-  final wires = PhysicallyBasedMaterial()
-    ..metallicFactor = .14
-    ..doubleSided = true
-    ..baseColorFactor = linearColor(0x343231);
   final luminous = UnlitMaterial()
     ..baseColorFactor = vm.Vector4(3.9, 3.53, 2.87, 1);
 
@@ -356,7 +354,8 @@ class Furniture {
       }
     }
     yield null;
-    final cable = Blocks();
+    final cable = Strips(capacity: 256);
+    final black = linearColor(0x343231);
     V3? foot(double s) {
       final base = fixtures.poles[s];
       return base == null ? null : base - origin;
@@ -386,16 +385,13 @@ class Furniture {
         V3 wire(double t) =>
             v + (w - v) * t - up * (4 * t * (1 - t) * (dx == .41 ? 1.04 : .72));
         for (var i = 0; i < 10; i++) {
-          final c = wire(i / 10),
-              d = wire((i + 1) / 10),
-              thick = dx == .41 ? .037 : .022;
-          cable.quad(c, d, d + up * thick, c + up * thick);
-          cable.quad(c, d, d + p.right * thick, c + p.right * thick);
+          final c = wire(i / 10), d = wire((i + 1) / 10);
+          cable.wire(c, d, dx == .41 ? .05 : .032, black);
         }
       }
       yield null;
     }
-    attach(into, cable, wires, 'Power lines', shadow: false);
+    if (!cable.empty) into.add(cable.node('Power lines', wires));
     yield null;
   }
 }

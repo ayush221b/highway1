@@ -4,6 +4,7 @@ import 'package:flutter_scene/scene.dart';
 
 import '../../core/contracts.dart';
 import '../../core/features.dart';
+import '../../core/lamps.dart';
 import 'bridge.dart';
 import 'buildings.dart';
 import '../../core/solids.dart';
@@ -13,8 +14,9 @@ import 'furniture.dart';
 import 'geometry.dart';
 import 'house_plan.dart';
 import 'house_parts.dart';
-import 'placement.dart' show clearsRoad;
+import 'placement.dart' show clearsRoad, hasBuriedWires;
 import '../slant.dart';
+import '../thin.dart';
 import 'signs.dart';
 import 'shop_courts.dart';
 import 'tunnel.dart';
@@ -22,13 +24,16 @@ import 'tunnel.dart';
 /// Load once, stream any number of independently removable [s0,s1) nodes.
 /// The caller owns the pavement, terrain cuts and world-origin transform.
 class Roadside {
-  Roadside._(this._kit, this._atlas, this._facade, this.parts)
+  Roadside._(this._kit, this._atlas, this._facade, this.parts, this.bored)
     : _baluster = railing(_kit.concrete);
   final Furniture _kit;
   final SignAtlas _atlas;
   final FmatMaterial _facade;
   final Mesh _baluster;
   final HouseParts parts;
+
+  /// Concrete and painted panels inside a tunnel.
+  final FmatMaterial bored;
   final _shopNames = ShopNames();
   final courts = ShopCourts();
 
@@ -43,7 +48,8 @@ class Roadside {
             for (final place in features.places) place.name,
             for (final bridge in features.bridges.all) bridge.name,
           ].join();
-    final (concrete, hardware, facade, albedo, normal, atlas) = await (
+    final (concrete, hardware, bored, facade, albedo, normal, atlas) = await (
+      loadFmatMaterial('assets/materials/concrete.fmat'),
       loadFmatMaterial('assets/materials/concrete.fmat'),
       loadFmatMaterial('assets/materials/concrete.fmat'),
       loadFmatMaterial('assets/materials/facade.fmat'),
@@ -55,7 +61,7 @@ class Roadside {
       SignAtlas.bake(letters: labels),
     ).wait;
     [albedo, normal].forEach(Slant.add);
-    for (final material in [concrete, hardware]) {
+    for (final material in [concrete, hardware, bored]) {
       material.parameters
         ..setTextureSource('concrete_col', albedo)
         ..setTextureSource('concrete_nor', normal);
@@ -82,7 +88,13 @@ class Roadside {
       ..setTextureSource('elevations', elevations);
     hardware.doubleSided = true;
     hardware.parameters.setFloat('tone', -1);
-    return Roadside._(Furniture(concrete, hardware), atlas, facade, parts);
+    return Roadside._(
+      Furniture(concrete, hardware, await Thin.wires()),
+      atlas,
+      facade,
+      parts,
+      bored,
+    );
   }
 
   set night(double value) =>
@@ -133,8 +145,9 @@ class Roadside {
     Node into,
     Clearance clearance,
     void Function(Object, Iterable<Post>) addPosts,
-    BlockMap buildings,
-  ) sync* {
+    BlockMap buildings, {
+    LampField? lamps,
+  }) sync* {
     final a = math.max(s0, 0.0), b = math.min(s1, road.length);
     if (b <= a) return;
     final copies = Copies();
@@ -191,7 +204,7 @@ class Roadside {
         origin,
         into,
         _kit.concrete,
-        _kit.matte,
+        bored,
         copies,
         _kit.light,
       );
@@ -236,5 +249,16 @@ class Roadside {
       },
     );
     addPosts(into, fixtures.posts);
+    lamps?.add(into, [
+      for (final MapEntry(key: s, value: foot) in fixtures.poles.entries)
+        if (s < b)
+          if (road.at(s) case final p when hasBuriedWires(p, features))
+            // Under the arm of Furniture.steelLamp.
+            Lamp(
+              foot + p.right * (p.medianSide * 2.45) + const V3(0, 8.84, 0),
+              LampKind.post,
+              glows: true,
+            ),
+    ]);
   }
 }

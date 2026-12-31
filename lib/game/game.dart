@@ -24,10 +24,12 @@ import '../world/cars/player_car_view.dart';
 import '../world/cars/traffic_view.dart';
 import '../world/cars/wheel_marks.dart';
 import '../world/landmarks.dart';
+import '../world/lamp_lights.dart';
 import '../world/light_sets.dart';
 import '../world/roadside/house_plan.dart';
 import '../world/roadside/placement.dart' show clearsRoad;
 import '../world/roadside/roadside.dart';
+import '../world/roadside/tunnel.dart' show tunnelLamps;
 import '../world/secret_door.dart';
 import '../world/street/street_system.dart';
 import '../world/world.dart';
@@ -72,6 +74,7 @@ class Game {
   );
   late final Autopilot autopilot = Autopilot(world.south);
   late final StreetSystem streets;
+  late final LampLights lamps;
   CarDamage get damage => car.damage;
   final _store = Store();
   double _damageAt = -99;
@@ -202,6 +205,17 @@ class Game {
       townsJson: townsRaw == null ? null : utf8.decode(townsRaw),
     );
     g.streets.clearance = clearance;
+    g.lamps = LampLights(
+      [
+        for (final t in features.tunnels.all)
+          tunnelLamps(t, world.south, world.norths),
+      ],
+      pavement: world.pavement,
+      street: g.streets.materials.asphalt,
+      lining: g.roadside.bored,
+    );
+    g.streets.lamps = g.lamps.field..add(g.landmarks, g.landmarks.lamps);
+    scene.add(g.lamps.node);
     world.growth
       ..clearance = clearance
       ..obstacles = g.collisions.buildings;
@@ -271,6 +285,7 @@ class Game {
       })
       ..onUndress = (node) {
         g.collisions.extraPosts.drop(node);
+        g.lamps.field.drop(node);
         g.collisions.buildings.drop(node);
       }
       ..scenery = (road, s0, s1, origin, into) => g.roadside.buildSection(
@@ -286,6 +301,7 @@ class Game {
         clearance,
         g.collisions.extraPosts.addAll,
         g.collisions.buildings,
+        lamps: g.lamps.field,
       );
     final towns = townsRaw == null
         ? const <int, Locality>{}
@@ -1181,6 +1197,12 @@ class Game {
     );
     _cost('world');
     final o = world.origin;
+    // The sky goes dark last: what is outside the mouth is lit by it too.
+    double deep(double near, double far) =>
+        lamps.within(car.state.position, world.south, s, near, far);
+    sky
+      ..shade = 1 - .85 * deep(24, 95)
+      ..thrown = deep(4, 60) * LampLights.dim(_night);
     sky.update(dt, conditions, camera.eye, o, conditions.hour);
     world.wetness = sky.wetness;
     landmarks.update(
@@ -1189,6 +1211,7 @@ class Game {
       sky.night,
       prepare: world.prepare,
       time: time,
+      looking: (camera.target - camera.eye).unit,
     );
     streets.wetness = sky.wetness;
     if ((sky.night - _lit).abs() > .01) {
@@ -1225,6 +1248,7 @@ class Game {
       groundY: (x, z) =>
           world.height(x, z) ??
           world.south.at(world.south.project(x, z, hint: s)).position.y,
+      highwayLamps: lamps.posts(camera.eye),
     );
     carView.driver.windscreenFill = phase == Phase.opening && _filmInside
         ? 1.15
@@ -1242,10 +1266,7 @@ class Game {
           : damage,
       dt: canMove ? dt : 0,
       eye: camera.eye,
-      inside:
-          (camera.view == View.inside && phase == Phase.driving) ||
-          (_lens?['inside'] ?? 0) > 0 ||
-          (phase == Phase.opening && _filmInside),
+      inside: _inside,
     );
     marks.unseen = covered;
     marks.update(
@@ -1259,6 +1280,18 @@ class Game {
       ground: world.surface,
       wetness: sky.wetness,
       rubs: collisions.rubs,
+    );
+    lamps.update(
+      eye: camera.eye,
+      ahead: camera.target - camera.eye,
+      origin: o,
+      road: world.south,
+      s: s,
+      car: car.drawn.position,
+      night: _night,
+      wetness: sky.wetness,
+      inside: _inside,
+      off: marks.unlit,
     );
     if (door.settle(world.south, world.height, streets.clearance)) {
       collisions.buildings.add(door, door.solid);
@@ -1277,6 +1310,12 @@ class Game {
   }
 
   double get _night => sky.night;
+
+  /// Whether the picture is taken from the driver's seat.
+  bool get _inside =>
+      (camera.view == View.inside && phase == Phase.driving) ||
+      (_lens?['inside'] ?? 0) > 0 ||
+      (phase == Phase.opening && _filmInside);
 
   /// Metres from the middle of the right-hand lane, for tests.
   double get offCentre {
@@ -1642,7 +1681,12 @@ class Game {
         ..target = V3(c['tx']!, c['ty']!, c['tz']!)
         ..up = V3(c['ux'] ?? 0, c['uy'] ?? 1, c['uz'] ?? 0)
         ..fov = c['fov'] ?? 50;
-      sky.lens(c['focus'] ?? 0, c['stop'] ?? 0, 1, exposure: c['light'] ?? 0);
+      sky.lens(
+        c['focus'] ?? 0,
+        c['stop'] ?? 0,
+        c['film'] ?? 1,
+        exposure: c['light'] ?? 0,
+      );
       return;
     }
     if (testCamera case (final eye, final target, final fov)?) {

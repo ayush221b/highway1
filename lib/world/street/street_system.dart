@@ -12,6 +12,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../../core/contracts.dart';
 import '../../core/features.dart';
+import '../../core/lamps.dart';
 import '../../core/road_line.dart';
 import '../../core/solids.dart';
 import '../../game/collisions.dart';
@@ -67,13 +68,6 @@ class StreetSystem {
       ..add(trams.node);
     // Warm every street shader pipeline behind the initial loading cover so
     // cutting directly into San Francisco never stalls on shader compilation.
-    final tiny = MeshGeometry.fromArrays(
-      positions: Float32List.fromList([0, 0, 0, .01, 0, 0, 0, .01, 0]),
-      normals: Float32List.fromList([0, 1, 0, 0, 1, 0, 0, 1, 0]),
-      texCoords: Float32List.fromList([0, 0, 1, 0, 0, 1]),
-      indices: const [0, 1, 2],
-      retainCpuData: false,
-    );
     for (final mat in <Material>[
       materials.asphalt,
       materials.paint,
@@ -83,11 +77,7 @@ class StreetSystem {
       materials.medianGreen,
       materials.signalLight,
     ]) {
-      _warmup.add(
-        Node(mesh: Mesh(tiny, mat))
-          ..frustumCulled = false
-          ..shadowCastingMode = ShadowCastingMode.off,
-      );
+      _warmup.add(speck(mat));
     }
     root.add(_warmup);
   }
@@ -145,6 +135,9 @@ class StreetSystem {
   final _graphsByKey = <(int, int), StreetGraph>{};
   final _allHeads = <SignalHeadInstance>[];
   final _allLamps = <LampGlowInstance>[];
+
+  /// Where the game keeps every lamp that lights the road.
+  LampField lamps = LampField();
   final _visibleParked = <TrafficCar>[];
   var _nextParkedId = 80000;
 
@@ -301,7 +294,7 @@ class StreetSystem {
     final tallProps = Blocks(painted: true, capacity: 4096);
     final smallProps = Blocks(painted: true, capacity: 4096);
     final heads = <SignalHeadInstance>[];
-    final lamps = <LampGlowInstance>[];
+    final glows = <LampGlowInstance>[];
     final armSigns = <MastArmSignAnchor>[];
 
     yield* buildTileProps(
@@ -313,7 +306,7 @@ class StreetSystem {
       tallProps: kit.stamp(tallProps),
       smallProps: kit.stamp(smallProps),
       signalHeads: heads,
-      lampGlows: lamps,
+      lampGlows: glows,
       armSigns: armSigns,
       solidPosts: solidPosts,
       solidBlocks: solidBlocks,
@@ -410,10 +403,16 @@ class StreetSystem {
       detailNode: detailNode,
       tallPropsNode: tallPropsNode,
       signalHeads: heads,
-      lampGlows: lamps,
+      lampGlows: glows,
       parkedCars: parkedCars,
     );
     _tiles[tile] = built;
+    lamps
+      ..drop(tile)
+      ..add(tile, [
+        for (final glow in glows)
+          if (glow.kind case final kind?) Lamp(glow.worldPos, kind),
+      ]);
     _graphsByKey[(tile.ix, tile.iz)] = graph;
     signals.addTile(tile, graph.signals);
     yield null;
@@ -449,6 +448,7 @@ class StreetSystem {
     _beds.remove(tile);
     final built = _tiles.remove(tile);
     if (built == null) return;
+    lamps.drop(tile);
     root.remove(built.root);
     _graphsByKey.remove((tile.ix, tile.iz));
     signals.removeTile(tile);
@@ -491,6 +491,7 @@ class StreetSystem {
     required Iterable<V3> playerRoute,
     required DrivableSurface surface,
     required double Function(double x, double z) groundY,
+    Iterable<V3> highwayLamps = const [],
   }) {
     // Retire the startup shader warmup once a few frames have rendered.
     if (_warmup.visible && time > .3) _warmup.visible = false;
@@ -522,7 +523,14 @@ class StreetSystem {
     }
 
     // 2. Live traffic signal LEDs + street-lamp glow (1 draw call!).
-    lightsView.update(_allHeads, _allLamps, eye, origin, time, night);
+    lightsView.update(
+      _allHeads,
+      _allLamps.map((l) => l.worldPos).followedBy(highwayLamps),
+      eye,
+      origin,
+      time,
+      night,
+    );
 
     // 3. Muni N-Judah tram running on Judah rails.
     final priority = PriorityPath.through(

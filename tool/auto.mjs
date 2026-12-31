@@ -1,6 +1,6 @@
 // What Auto does from the moment a drive is uncovered: the level, the cap and the new pictures in every half second.
 // usage: SIZE=1440x790@2 node auto.mjs <webroot> <outdir> <seconds> name=query ...   (&card=Apple+M1 starts as on another chip)
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 const [root, out, secs, ...cases] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png' };
@@ -32,4 +32,4 @@ try {
     const said = await pg.evaluate('globalThis.speedCheck ?? ""'); if (said) console.log(said.split('\n').map(l => '  | ' + l).join('\n'));
     await pg.screenshot({ path: path.join(out, name + '.png') }); await pg.evaluate(() => localStorage.clear()); await pg.close();
   }
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }

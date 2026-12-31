@@ -1,5 +1,5 @@
 // Opens the packed website build as a visitor would and counts what is downloaded. usage: node tool/site_test.mjs <pictures> [megabits a second] [address, if it is live]
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core'; import { browserLock } from './browser_lock.mjs';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core'; import { browserLock, closeBrowser } from './browser_lock.mjs';
 const [out, mbit = '0', live] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true }); const root = path.resolve('build/site'), wait = ms => new Promise(r => setTimeout(r, ms));
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4' };
 let files = [], bytes = 0;
@@ -19,5 +19,5 @@ try {
   await p.keyboard.press('Enter'); await wait(12000); await p.screenshot({ path: `${out}/film.jpg`, quality: 85 }); console.log('     after 12 s of film', mb());
   files = []; bytes = 0; await p.goto(url + '?go=250500&auto=1&hour=11&weather=clear'); s = await until(s => s.phase === 'driving', 120000); await wait(4000); s = await st(); ok('a drive in Big Sur', s.phase === 'driving', mb()); await p.screenshot({ path: `${out}/drive.jpg`, quality: 85 });
   files = []; bytes = 0; const from = s.s; await wait(30000); s = await st(); const miles = (s.s - from) / 1609; ok('drives on', s.phase === 'driving' && miles > .1, `${miles.toFixed(2)} miles, ${mb()}`); ok('no errors', !errors.length, errors.slice(0, 4).join(' | '));
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }
 console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0);

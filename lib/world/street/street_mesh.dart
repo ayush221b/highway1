@@ -13,6 +13,7 @@ import '../../core/contracts.dart';
 import '../roadside/geometry.dart';
 import '../../core/solids.dart';
 import '../clearance.dart';
+import '../thin.dart';
 import 'street_layout.dart';
 import 'street_graph.dart';
 import 'town_data.dart';
@@ -36,7 +37,7 @@ class StreetMaterials {
   final FmatMaterial sidewalk;
   final Material paint;
   final Material steel;
-  final Material wire;
+  final FmatMaterial wire;
   final Material fence;
   final Material medianGreen;
   final FmatMaterial signalLight;
@@ -46,9 +47,10 @@ class StreetMaterials {
     required Texture2D asphaltCol,
     required Texture2D asphaltNor,
   }) async {
-    final (asphalt, signalLight) = await (
+    final (asphalt, signalLight, wire) = await (
       loadFmatMaterial('assets/materials/street.fmat'),
       loadFmatMaterial('assets/materials/signal.fmat'),
+      Thin.wires(),
     ).wait;
     asphalt.parameters
       ..setTextureSource('asphalt_col', asphaltCol)
@@ -62,11 +64,6 @@ class StreetMaterials {
     final steel = PhysicallyBasedMaterial()
       ..metallicFactor = 0.72
       ..roughnessFactor = 0.36;
-    final wire = PhysicallyBasedMaterial()
-      ..metallicFactor = 0.15
-      ..roughnessFactor = 0.72
-      ..doubleSided = true
-      ..baseColorFactor = linearColor(0x282828);
     final fence = PhysicallyBasedMaterial()
       ..metallicFactor = 0.0
       ..roughnessFactor = 0.88
@@ -121,7 +118,7 @@ Iterable<void> buildStreetMeshes(
   // into ONE single mesh per tile (cuts 10 draws/tile down to 1 scene draw, 0 shadows!).
   final markings = Blocks(painted: true, capacity: 4096);
   final rails = markings;
-  final wires = markings;
+  final wires = Strips(capacity: 128);
   final fences = markings;
 
   final paving = StreetPaving(
@@ -173,7 +170,16 @@ Iterable<void> buildStreetMeshes(
     final st = seg.street;
     // 3. Tram rails across Highway 1 & overhead catenary wires along all tram streets.
     if (st.tram && st.roadClass >= 2) {
-      _buildTramOverlay(rails, wires, seg, elev, origin, clearance, solidPosts);
+      _buildTramOverlay(
+        markings,
+        rails,
+        wires,
+        seg,
+        elev,
+        origin,
+        clearance,
+        solidPosts,
+      );
     }
 
     // 4. Turn / through lane arrows approaching signalized or collector junctions,
@@ -267,6 +273,10 @@ Iterable<void> buildStreetMeshes(
       Node(name: 'StreetMarkings', mesh: Mesh(markings.mesh(), mats.paint))
         ..shadowCastingMode = ShadowCastingMode.off,
     );
+    yield null;
+  }
+  if (!wires.empty) {
+    midNode.add(wires.node('StreetWires', mats.wire));
     yield null;
   }
 }
@@ -521,8 +531,9 @@ void _drawArrow(
 }
 
 void _buildTramOverlay(
+  Blocks posts,
   Blocks rails,
-  Blocks wires,
+  Strips wires,
   StreetSegment seg,
   StreetElevations elev,
   V3 origin,
@@ -531,6 +542,7 @@ void _buildTramOverlay(
 ) {
   const gaugeHalf = 0.7175;
   const wireH = 5.45;
+  final dark = linearColor(0x282828);
   final steps = math.max(1, (seg.length / 5.0).ceil());
   final r = seg.right;
 
@@ -567,15 +579,13 @@ void _buildTramOverlay(
     }
 
     // 2. Overhead catenary contact wire (dark steel cable at 5.45 m height).
-    wires.color = linearColor(0x282828);
     final wa = seg.pointAt(s0);
     final wb = seg.pointAt(s1);
     final ya = elev.asphaltY(wa.x, wa.z) + wireH;
     final yb = elev.asphaltY(wb.x, wb.z) + wireH;
     final pA = V3(wa.x - origin.x, ya - origin.y, wa.z - origin.z);
     final pB = V3(wb.x - origin.x, yb - origin.y, wb.z - origin.z);
-    wires.quad(pA, pB, pB + _up * 0.032, pA + _up * 0.032);
-    wires.quad(pA, pB, pB + r * 0.032, pA + r * 0.032);
+    wires.wire(pA, pB, .045, dark);
   }
 
   // Cross-street span wires every 26 m anchored cleanly to sidewalk trolley
@@ -587,12 +597,13 @@ void _buildTramOverlay(
     final y = left.high - .35;
     final pL = V3(left.x, y, left.z) - origin;
     final pR = V3(right.x, y, right.z) - origin;
-    wires.quad(pL, pR, pR + _up * 0.025, pL + _up * 0.025);
+    wires.wire(pL, pR, .025, dark);
+    posts.color = dark;
     // Slender dark steel trolley poles anchoring both ends of the span wire.
     for (final end in [pL, pR]) {
       final baseY =
           elev.ground(end.x + origin.x, end.z + origin.z) - origin.y - 0.1;
-      wires.post(
+      posts.post(
         V3(end.x, baseY, end.z),
         r,
         seg.forward,

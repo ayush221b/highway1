@@ -5,6 +5,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../../core/contracts.dart';
 import '../../core/features.dart';
+import '../../core/lamps.dart';
+import '../../core/road_line.dart';
 import 'geometry.dart';
 import 'placement.dart';
 
@@ -33,7 +35,40 @@ const _spring = 2.8;
 double tunnelCeiling(RoadRange tunnel, RoadModel road) =>
     _spring + tunnelBore(tunnel, road).rise;
 
-/// A horseshoe section with vertical walls down to the raised walk.
+/// The middle of the bore beside this one.
+double _other(double centre, double radius) => centre - 2 * radius - 3;
+
+/// The lamps of [tunnel] over the southbound [road] and over whichever of the
+/// northbound carriageways runs through it.
+TunnelLamps tunnelLamps(
+  RoadRange tunnel,
+  RoadLine road, [
+  List<RoadLine> norths = const [],
+]) {
+  final (:centre, :radius, :rise, :pair) = tunnelBore(tunnel, road);
+  final mouth = road.at(tunnel.start), at = mouth.position;
+  (double, double)? north;
+  for (final line in norths) {
+    if (!line.passesNear(at.x, at.z)) continue;
+    final s = line.project(at.x, at.z);
+    final off = (line.at(s).position - at).dot(mouth.right);
+    final middle = (pair ? _other(centre, radius) : centre) - off;
+    // The map can have that road further away than the bore built for it.
+    if (middle.abs() < radius) north = (s, middle);
+  }
+  return TunnelLamps(
+    north: north,
+    start: tunnel.start,
+    end: tunnel.end,
+    centre: centre,
+    radius: radius,
+    spring: _spring,
+    rise: rise,
+  );
+}
+
+/// A horseshoe section with vertical walls down to the raised walk. [lit]
+/// is the concrete whose shader works out the light of the lamps.
 Iterable<void> buildTunnel(
   RoadRange tunnel,
   RoadModel road,
@@ -42,14 +77,14 @@ Iterable<void> buildTunnel(
   V3 origin,
   Node into,
   Material concrete,
-  Material lining,
+  Material lit,
   Copies copies,
   Mesh light,
 ) sync* {
   final lo = math.max(a, tunnel.start), hi = math.min(b, tunnel.end);
   final (:centre, :radius, :rise, :pair) = tunnelBore(tunnel, road);
   const spring = _spring, steps = 18;
-  for (final offset in [centre, if (pair) centre - 2 * radius - 3]) {
+  for (final offset in [centre, if (pair) _other(centre, radius)]) {
     V3 point(RoadPoint p, double x, double y) =>
         p.atOffset(offset + x, y) - origin;
     V3 arch(RoadPoint p, int i, [double extra = 0]) {
@@ -63,8 +98,10 @@ Iterable<void> buildTunnel(
 
     // The northbound bore is parallel when only the southbound line is
     // available. The road surface itself belongs to the road builder.
-    var shell = Blocks(painted: true, capacity: 4096);
-    var walk = Blocks(capacity: 1024);
+    Blocks lining() =>
+        Blocks(painted: true, textured: true, capacity: 4096)..tag = 2;
+    Blocks walkway() => Blocks(textured: true, capacity: 1024);
+    var shell = lining(), walk = walkway();
     for (var s = lo; s < hi;) {
       final e = math.min(hi, s + 4), p = road.at(s), q = road.at(e);
       final ambient =
@@ -76,9 +113,19 @@ Iterable<void> buildTunnel(
           c.x * ambient,
           c.y * ambient,
           c.z * ambient,
-          1,
+          // Lets the shader take the painted darkness out again.
+          ambient,
         );
       }
+
+      final foot = point(p, 0, 0);
+      (double, double, double) locate(V3 v) {
+        final d = v - foot, x = d.dot(p.right), z = d.dot(p.forward);
+        final y = d.y - z * p.grade + x * math.tan(p.bank);
+        return (x, s - tunnel.start + z, y);
+      }
+
+      shell.locate = walk.locate = locate;
 
       void strip(V3 x, V3 y, V3 u, V3 v) {
         shell.quad(x, u, v, y);
@@ -136,11 +183,11 @@ Iterable<void> buildTunnel(
       yield null;
       if (shell.vertices >= 3800 || s == hi) {
         yield null;
-        attach(into, shell, lining, 'Tunnel lining');
-        shell = Blocks(painted: true, capacity: 4096);
+        attach(into, shell, lit, 'Tunnel lining');
+        shell = lining();
         yield null;
-        attach(into, walk, concrete, 'Walkway');
-        walk = Blocks(capacity: 1024);
+        attach(into, walk, lit, 'Walkway');
+        walk = walkway();
         yield null;
       }
     }

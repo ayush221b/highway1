@@ -30,6 +30,10 @@ class WheelMarks {
   /// Whether a cover hides the road at the moment.
   bool unseen = false;
 
+  /// Whether this frame behind the cover is the one without any lamps, so that
+  /// their shaders are ready too.
+  bool get unlit => unseen && _age % 2 != 0;
+
   final _treads = _Copies(_flat(), _treadPicture(), 'Tracks');
   final _foam = _Copies(_flat(), _foamPicture(), 'Foam');
   final _dust = _Copies(_upright(), _dustPicture(), 'Dust');
@@ -64,7 +68,7 @@ class WheelMarks {
 
   // Metal catches and lets go: how hard it throws now, for how much longer,
   // from which of the places that touch, and how much of that still glows.
-  double _throwing = 0, _until = 0, _heat = 0, _apart = 1;
+  double _throwing = 0, _until = 0, _heat = 0, _shine = 0, _apart = 1;
   int _hot = 0;
   V3 _contact = V3.zero, _away = V3.zero;
   V3? _eyeWas;
@@ -91,7 +95,7 @@ class WheelMarks {
     _bits.clear();
     _discs.clear();
     _glow.clear();
-    _heat = 0;
+    _heat = _shine = 0;
     _eyeWas = null;
     _next = _washed = 0;
     _wet = false;
@@ -286,6 +290,11 @@ class WheelMarks {
     }
   }
 
+  /// The light of sparks still in the air, which redden and go out over a third
+  /// of a second after the steel has let go. [heat] is what it throws now.
+  static double afterglow(double shine, double heat, double dt) =>
+      math.max(heat, math.max(0, shine * math.exp(-dt * 6) - dt * .22));
+
   /// Steel on steel, or on concrete.
   void _scrape(
     double dt,
@@ -300,7 +309,8 @@ class WheelMarks {
     // the car. Only a drawing with a step in it knows of the wall.
     _sinceRub = math.min(_sinceRub + dt, .017);
     _heat *= math.exp(-dt * 26);
-    if (_heat > .01) _contact = _contact + car.velocity * dt;
+    _shine = afterglow(_shine, _heat, dt);
+    if (_shine > 0) _contact = _contact + car.velocity * dt;
     _apart += dt;
     if (rubs.isEmpty || speed < 5) return;
     final all = rubs.toList(), late = _sinceRub;
@@ -374,6 +384,7 @@ class WheelMarks {
     _contact = V3(at.x, floor + (what == Solid.rail ? .62 : .5), at.z);
     _away = out;
     _heat = math.max(_heat, eager * math.min(1.25, .25 + _throwing));
+    _shine = math.max(_shine, _heat);
     // Burnt paint.
     _emit(11, late, 26 * eager, () {
       _bits.add(
@@ -729,11 +740,17 @@ class WheelMarks {
     _flash.end();
     final lit = _contact + _away * .22;
     _weld.position = vm.Vector3(lit.x - _home.x, lit.y, lit.z - _home.z);
-    _welding.intensity = _heat > .02 ? 3.2 * _heat : 0;
+    _welding
+      ..intensity = 3.2 * _shine
+      ..color.setValues(
+        1,
+        .30 + .20 * math.min(1, _shine),
+        .05 + .12 * math.min(1, _shine),
+      );
     // While nobody can see, every other frame is lit: shaders are made for a
-    // road with lamps on it and for one without. Otherwise dusk would stop
+    // road with lamps on it and for one without (see [unlit]). Otherwise dusk would stop
     // the game for a quarter of a second while they are made.
-    _weld.visible = _heat > .02 || (unseen || _age < 90) && _age % 2 == 0;
+    _weld.visible = _shine > 0 || (unseen || _age < 90) && _age % 2 == 0;
     _foam.begin();
     for (final b in _discs) {
       final t = b.age / b.life,

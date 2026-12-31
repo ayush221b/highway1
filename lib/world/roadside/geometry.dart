@@ -33,6 +33,10 @@ class Blocks {
   final bool textured, painted;
   vm.Vector4 color = vm.Vector4.all(1);
   double tag = 0, detail = 0;
+
+  /// In a tunnel, where a corner is in its bore: metres right of the middle,
+  /// past the mouth, and above the road. These take the place of the UVs.
+  (double, double, double) Function(V3)? locate;
   int vertices = 0, _indices = 0;
   bool get empty => vertices == 0;
 
@@ -58,10 +62,12 @@ class Blocks {
     _n[3 * i + 1] = n.y;
     _n[3 * i + 2] = n.z;
     if (textured) {
+      var high = detail;
+      if (locate case final locate?) (u, v, high) = locate(p);
       _uv[2 * i] = u;
       _uv[2 * i + 1] = v;
       _extra[2 * i] = tag;
-      _extra[2 * i + 1] = detail;
+      _extra[2 * i + 1] = high;
     }
     if (painted) {
       _colors[4 * i] = color.r;
@@ -236,6 +242,20 @@ class Blocks {
     colors: painted ? Float32List.sublistView(_colors, 0, vertices * 4) : null,
   );
 }
+
+/// Next to nothing, drawn wherever the camera looks. Shown for a moment behind
+/// the loading cover, it has the shader of [material] made there and not at
+/// first sight on the road.
+Node speck(Material material) => Node(mesh: Mesh(_speck, material))
+  ..frustumCulled = false
+  ..shadowCastingMode = ShadowCastingMode.off;
+final _speck = MeshGeometry.fromArrays(
+  positions: Float32List.fromList([0, 0, 0, .01, 0, 0, 0, .01, 0]),
+  normals: Float32List.fromList([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+  texCoords: Float32List.fromList([0, 0, 1, 0, 0, 1]),
+  indices: const [0, 1, 2],
+  retainCpuData: false,
+);
 
 void attach(
   Node parent,

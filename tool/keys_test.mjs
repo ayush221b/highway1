@@ -2,7 +2,7 @@
 // usage: ROUTE=<road data> node tool/keys_test.mjs <build> <shots dir> [width height]
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import {browserLock} from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 const [build, out, w = 3440, h = 1440] = process.argv.slice(2), route = process.env.ROUTE ?? 'route_data';
 fs.mkdirSync(out, {recursive: true});
 const mime = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json'};
@@ -47,5 +47,5 @@ try {
   await pick('Saved trips'); await screen('trips'); await press('ArrowRight', 'ArrowRight', 'Enter'); await wait(150); ok('deleting asks, with Cancel selected', await sel() === 'Cancel', await sel()); await shot('16-trips'); await press('Escape'); ok('Esc keeps the trip', (await wait(200), await st()).screen === 'trips' && await sel() === 'Delete', await sel());
   await press('Escape'); await screen('pause'); await press('Escape'); ok('Esc drives on', await screen('driving')); await hold('Space', 300); ok('space only brakes', (await st()).screen === 'driving');
   ok('no errors', errors.length === 0, errors.join(' | '));
-} catch (e) { ok('finished', false, e.message); } finally { await b.close(); srv.close(); }
+} catch (e) { ok('finished', false, e.message); } finally { await closeBrowser(b); srv.close(); }
 console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

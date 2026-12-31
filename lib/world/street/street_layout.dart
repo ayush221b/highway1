@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../../core/contracts.dart';
+import '../../core/lamps.dart';
 import '../../core/road_line.dart';
 import '../../core/solids.dart';
 import '../clearance.dart';
@@ -73,9 +74,12 @@ class MastArmSignAnchor {
 
 /// One street-lamp luminaire that glows warmly at dusk and night.
 class LampGlowInstance {
-  const LampGlowInstance(this.worldPos, this.right);
+  const LampGlowInstance(this.worldPos, this.right, [this.kind]);
   final V3 worldPos;
   final V3 right;
+
+  /// The lamp that shines from here, if it is not the second glass of one.
+  final LampKind? kind;
 }
 
 bool onWalk(StreetGraph graph, V3 p) {
@@ -242,7 +246,11 @@ Iterable<void> buildTileProps({
         }
         // Also add luminaire glow at top of signal pole.
         lampGlows.add(
-          LampGlowInstance(V3(pos.x, y + 8.05, pos.z) + armR * 2.3, armR),
+          LampGlowInstance(
+            V3(pos.x, y + 8.05, pos.z) + armR * 2.3,
+            armR,
+            LampKind.post,
+          ),
         );
       }
       if (si % 4 == 3) yield null;
@@ -277,6 +285,7 @@ Iterable<void> buildTileProps({
           LampGlowInstance(
             V3(pos.x, y + 4.86, pos.z) + armRight * 0.52,
             armRight,
+            LampKind.lantern,
           ),
         );
       } else {
@@ -290,6 +299,7 @@ Iterable<void> buildTileProps({
           LampGlowInstance(
             V3(pos.x, y + 8.75, pos.z) + armRight * 2.25,
             armRight,
+            LampKind.post,
           ),
         );
       }

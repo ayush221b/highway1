@@ -22,6 +22,10 @@ import 'ground_fit_test.dart' show RealGround, loadRoads;
 
 void main() {
   final dir = Platform.environment['ROUTE'] ?? 'route_data';
+  if (!File('$dir/road.json').existsSync()) {
+    test('the first seconds of a drive', () {}, skip: 'needs route_data');
+    return;
+  }
   final (south, norths) = loadRoads(dir);
   final roads = [south, ...norths];
   final surface = DriveSurface(roads, RealGround(dir, roads));

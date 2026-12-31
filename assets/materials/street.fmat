@@ -4,6 +4,11 @@ material {
   depth_write: true,
   parameters: [
     { type: float, name: wetness, default: 0 },
+    // Street lamps down a wet road: their colour and whether there are any,
+    // then the eight nearest, each where it is and how strong.
+    { type: vec4, name: streak, default: [0, 0, 0, 0] },
+    { type: mat4, name: lamps_a },
+    { type: mat4, name: lamps_b },
     { type: sampler2d, name: asphalt_col, hint: default_white },
     { type: sampler2d, name: asphalt_nor, hint: default_normal },
   ],
@@ -19,6 +24,34 @@ fragment {
     p += dot(p, p.yzx + 33.33);
     return fract((p.xxy + p.yzz) * p.zyx);
   }
+
+#ifndef FLUTTER_SCENE_NO_ENVIRONMENT_BLEND
+  // The streaks four street lamps draw on a wet road, from beyond the 17.6 m
+  // their light reaches (LampLights in lib/world/lamp_lights.dart). Within that
+  // the engine draws them. GGX with a short visibility term.
+  float Streaks(highp mat4 lamps, vec3 n, vec3 v, float rough) {
+    float a = rough * rough + 0.004;
+    float nv = max(dot(n, v), 0.001);
+    float light = 0.0;
+    for (int i = 0; i < 4; i++) {
+      highp vec3 to = lamps[i].xyz - GetWorldPosition();
+      highp float far = dot(to, to);
+      vec3 l = to * inversesqrt(far);
+      float nl = max(dot(n, l), 0.0);
+      // The square of the length of l + v, which gives both its cosines.
+      highp float both = 2.0 + 2.0 * dot(l, v) + 0.0001;
+      highp float d = (nl + nv) * (nl + nv) / both * (a * a - 1.0) + 1.0;
+      float edge = far / 310.0;
+      float near = clamp(1.0 - edge * edge, 0.0, 1.0);
+      float seen = 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.002);
+      float slant = max(1.0 - 0.5 * sqrt(both), 0.0);
+      float mirror = 0.04 + 0.96 * slant * slant * slant * slant * slant;
+      light += lamps[i].w * clamp(l.y - 0.04, 0.0, 0.65) * (1.0 - near * near)
+             * mirror * seen * nl * min(a * a / (3.14159 * d * d), 400.0) / far;
+    }
+    return light;
+  }
+#endif
 
   void Surface(inout MaterialInputs material) {
     highp vec2 uv = GetUV0();
@@ -205,5 +238,13 @@ fragment {
     ) - pool * 0.15;
     material.specular = mix(0.55, 0.92, max(film, railMetal));
     material.base_color = vec4(color * (1.0 - 0.48 * wet), 1.0);
+#ifndef FLUTTER_SCENE_NO_ENVIRONMENT_BLEND
+    if (material_params.streak.w > 0.0) {
+      vec3 v = normalize(v_viewvector), up = material.normal;
+      float rough = material.roughness;
+      material.emissive += material_params.streak.rgb * (material_params.streak.w * material.specular
+        * (Streaks(material_params.lamps_a, up, v, rough) + Streaks(material_params.lamps_b, up, v, rough)));
+    }
+#endif
   }
 }

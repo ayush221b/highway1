@@ -1,7 +1,7 @@
 // Drives a beach in the real game with real arrow keys, wades, and then drives into the sea. One case per beach, side by side in one browser.
 // usage: node tool/beach_test.mjs <build> <pictures> [<beach name> ...]
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 const [root, out, ...names] = process.argv.slice(2), R = process.env.ROUTE ?? 'route_data', wait = ms => new Promise(r => setTimeout(r, ms)); fs.mkdirSync(out, { recursive: true });
 const beaches = JSON.parse(fs.readFileSync(path.join(R, 'beaches.json'))).filter(b => !names.length || names.includes(b.name)), hour = process.env.HOUR ?? '17.4';
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -31,5 +31,5 @@ async function beach(c) {
   const log = await p.evaluate(() => JSON.parse(localStorage.getItem('highway1.log') ?? '[]').map(({ at, ...e }) => e).filter(e => /beach|waded|drowned|repair/.test(e.event))); ok(`${c.name}: written down`, ['beach', 'drowned', 'beach_left'].every(n => log.some(e => e.event === n)), JSON.stringify(log)); ok(`${c.name}: no errors`, !errors.length, errors.slice(0, 3).join(' | ').slice(0, 300));
   console.log(`     frames on the way: ${gaps.length}, half within ${gaps[gaps.length >> 1]?.toFixed(1)} ms, 99% within ${gaps[Math.floor(gaps.length * .99)]?.toFixed(1)} ms, longest ${gaps.at(-1)?.toFixed(0)} ms`); await ctx.close();
 }
-try { for (const c of beaches) await beach(c).catch(e => { bad++; console.log('FAIL', c.name, String(e).slice(0, 300)); }); } finally { await b.close(); srv.close(); }
+try { for (const c of beaches) await beach(c).catch(e => { bad++; console.log('FAIL', c.name, String(e).slice(0, 300)); }); } finally { await closeBrowser(b); srv.close(); }
 console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

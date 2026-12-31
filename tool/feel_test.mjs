@@ -1,6 +1,6 @@
 // Drives the built game with real keys into real things and looks at where the car ends up. usage: node tool/feel_test.mjs <build> <shots dir> [only]
 import { at } from './route/places.mjs';
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 const [root, out, only] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
@@ -58,5 +58,5 @@ try {
     }
     await context.close();
   }
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }
 process.exit(bad ? 1 : 0);

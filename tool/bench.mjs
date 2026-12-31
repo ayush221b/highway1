@@ -1,5 +1,5 @@
 // usage: node bench.mjs <webroot> <outdir> <seconds> name=query ...
-import { browserLock } from './browser_lock.mjs';
+import { browserLock, closeBrowser } from './browser_lock.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import puppeteer from 'puppeteer-core';
 const VS = process.env.VSYNC === '1'; const [root, out, secs, ...cases] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png' };
@@ -32,4 +32,4 @@ try {
     await pg.close();
   }
   const g = await b.newPage(); console.log('GPU:', await g.evaluate(() => { const x = document.createElement('canvas').getContext('webgl2'); return x.getParameter(x.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL); }));
-} finally { await b.close(); srv.close(); }
+} finally { await closeBrowser(b); srv.close(); }

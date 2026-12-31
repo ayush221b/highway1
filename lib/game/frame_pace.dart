@@ -20,6 +20,7 @@ enum PictureStep {
     shadows: (2, 1280, 110),
     mirrors: false,
     looks: 4,
+    lamps: 8,
   ),
   low(
     'Low',
@@ -30,6 +31,7 @@ enum PictureStep {
     mixed: false,
     coarse: true,
     looks: 2,
+    lamps: 0,
   ),
   least(
     'Lowest',
@@ -40,6 +42,7 @@ enum PictureStep {
     mixed: false,
     coarse: true,
     looks: 2,
+    lamps: 0,
   );
 
   const PictureStep(
@@ -51,6 +54,7 @@ enum PictureStep {
     this.mixed = true,
     this.coarse = false,
     this.looks = 8,
+    this.lamps = 12,
   });
 
   /// For people, in the words of the settings.
@@ -80,6 +84,10 @@ enum PictureStep {
   /// How sharp the ground, the road and walls stay towards the distance; see
   /// Slant.
   final int looks;
+
+  /// How many street lamps light the road at once. None also leaves tunnels
+  /// without the light of theirs.
+  final int lamps;
 
   /// The scale for a window of [window] pixels, never above its own.
   double scale(double window) =>

@@ -8,6 +8,7 @@ import 'package:highway1/core/features.dart';
 import 'package:highway1/core/lamps.dart';
 import 'package:highway1/world/cars/wheel_marks.dart';
 import 'package:highway1/world/landmarks.dart';
+import 'package:highway1/world/roadside/placement.dart';
 import 'package:highway1/world/roadside/tunnel.dart';
 
 import 'ground_fit_test.dart' show loadRoads;
@@ -115,50 +116,92 @@ void main() {
   });
 
   final data = Platform.environment['ROUTE'] ?? 'route_data';
-  final skip = File('$data/road.json').existsSync() ? false : 'needs route_data';
+  final skip = File('$data/road.json').existsSync()
+      ? false
+      : 'needs route_data';
 
-  test('the light in a tunnel comes from where its lamps hang', () {
-    final (south, norths) = loadRoads(data);
-    final features = RoadFeatures.fromJson(
-      jsonDecode(File('$data/features.json').readAsStringSync()),
-      road: south,
-    );
-    for (final tunnel in features.tunnels.all) {
-      final lamps = tunnelLamps(tunnel, south, norths);
-      final rows = lamps.rows(0, south.length).toList();
-      expect(rows.first, tunnel.start + 3);
-      expect(rows.last, lessThan(tunnel.end));
-      expect(rows.length, ((tunnel.end - tunnel.start - 3) / 6).ceil());
-      expect(lamps.high, lessThan(tunnelCeiling(tunnel, south)));
-      expect(lamps.aside, lessThan(lamps.radius));
-      // The pavement's pattern starts again every 4096 m. A tunnel across
-      // that seam would lose its light behind it.
-      expect(tunnel.start % 4096 + tunnel.end - tunnel.start, lessThan(4096));
-      if (lamps.north case (final s, final middle)?) {
-        expect(middle.abs(), lessThan(lamps.radius));
-        expect(s % 4096 + tunnel.end - tunnel.start, lessThan(4096));
+  test(
+    'the light in a tunnel comes from where its lamps hang',
+    () {
+      final (south, norths) = loadRoads(data);
+      final features = RoadFeatures.fromJson(
+        jsonDecode(File('$data/features.json').readAsStringSync()),
+        road: south,
+      );
+      for (final tunnel in features.tunnels.all) {
+        final lamps = tunnelLamps(tunnel, south, norths);
+        final rows = lamps.rows(0, south.length).toList();
+        expect(rows.first, tunnel.start + 3);
+        expect(rows.last, lessThan(tunnel.end));
+        expect(rows.length, ((tunnel.end - tunnel.start - 3) / 6).ceil());
+        expect(lamps.high, lessThan(tunnelCeiling(tunnel, south)));
+        expect(lamps.aside, lessThan(lamps.radius));
+        // The pavement's pattern starts again every 4096 m. A tunnel across
+        // that seam would lose its light behind it.
+        expect(tunnel.start % 4096 + tunnel.end - tunnel.start, lessThan(4096));
+        if (lamps.north case (final s, final middle)?) {
+          expect(middle.abs(), lessThan(lamps.radius));
+          expect(s % 4096 + tunnel.end - tunnel.start, lessThan(4096));
+        }
       }
-    }
-    // Both directions share one bore under the Presidio.
-    final short = features.tunnels.all.first;
-    expect(tunnelLamps(short, south, norths).north, isNotNull);
-  }, tags: 'route', skip: skip);
+      // Both directions share one bore under the Presidio.
+      final short = features.tunnels.all.first;
+      expect(tunnelLamps(short, south, norths).north, isNotNull);
+    },
+    tags: 'route',
+    skip: skip,
+  );
 
-  test('the bridge has its lamps above both edges of the road', () {
-    final (south, _) = loadRoads(data);
-    final site = (jsonDecode(
-      File('assets/world/landmarks/sites.json').readAsStringSync(),
-    ) as Map<String, dynamic>)['gate'];
-    final gate = GateAlignment(
-      south,
-      V3((site['x'] as num).toDouble(), 0, (site['z'] as num).toDouble()),
-    );
-    final lamps = gate.lamps.toList();
-    expect(lamps.length, 88);
-    for (final lamp in lamps) {
-      final p = south.at(south.project(lamp.at.x, lamp.at.z));
-      expect(lamp.at.y - p.position.y, inInclusiveRange(6, 10));
-      expect((lamp.at - p.position).dot(p.right).abs(), lessThan(14));
-    }
-  }, tags: 'route', skip: skip);
+  test(
+    'each direction at Devil\'s Slide drives through a bore of its own',
+    () {
+      final (south, norths) = loadRoads(data);
+      final features = RoadFeatures.fromJson(
+        jsonDecode(File('$data/features.json').readAsStringSync()),
+        road: south,
+      );
+      final [shared, twin] = features.tunnels.all.toList();
+      expect(otherBore(shared, south, norths), isNull);
+      final (line, own) = otherBore(twin, south, norths)!;
+      expect(own.end - own.start, closeTo(twin.end - twin.start, 30));
+      // Hill on every side of it, and the other road well clear of it.
+      final (:centre, :radius, rise: _, :pair) = tunnelBore(own, line);
+      expect(pair, isTrue);
+      for (var s = own.start; s < own.end; s += 20) {
+        final p = line.at(s), at = p.position;
+        expect(p.kind, RoadKind.tunnel, reason: 'at $s');
+        expect(p.edge(-1), greaterThan(centre - radius), reason: 'at $s');
+        expect(p.edge(1), lessThan(centre + radius), reason: 'at $s');
+        final q = south.at(south.project(at.x, at.z)).position;
+        expect((q - at).length, greaterThan(2 * radius + 3), reason: 'at $s');
+      }
+      final lamps = tunnelLamps(twin, south, norths);
+      expect(lamps.north, (own.start, centre));
+    },
+    tags: 'route',
+    skip: skip,
+  );
+
+  test(
+    'the bridge has its lamps above both edges of the road',
+    () {
+      final (south, _) = loadRoads(data);
+      final site = (jsonDecode(
+        File('assets/world/landmarks/sites.json').readAsStringSync(),
+      ) as Map<String, dynamic>)['gate'];
+      final gate = GateAlignment(
+        south,
+        V3((site['x'] as num).toDouble(), 0, (site['z'] as num).toDouble()),
+      );
+      final lamps = gate.lamps.toList();
+      expect(lamps.length, 88);
+      for (final lamp in lamps) {
+        final p = south.at(south.project(lamp.at.x, lamp.at.z));
+        expect(lamp.at.y - p.position.y, inInclusiveRange(6, 10));
+        expect((lamp.at - p.position).dot(p.right).abs(), lessThan(14));
+      }
+    },
+    tags: 'route',
+    skip: skip,
+  );
 }

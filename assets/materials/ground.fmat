@@ -11,6 +11,8 @@ material {
     { type: float, name: fine, default: 0 },
     { type: vec4, name: hole_a, default: [0, 0, 0, 0] },
     { type: vec4, name: hole_b, default: [0, 0, 0, 0] },
+    { type: vec4, name: hole_c, default: [0, 0, 0, 0] },
+    { type: vec4, name: hole_d, default: [0, 0, 0, 0] },
     { type: sampler2d, name: relief_v, stage: vertex, hint: default_black },
     { type: sampler2d, name: land, hint: default_white },
     { type: sampler2d, name: classes, hint: default_black },
@@ -117,19 +119,24 @@ fragment {
     open = mix(0.55, 1.0, smoothstep(0.0, 0.16, bump));
   }
 
+  // Whether p is inside a bore: ends holds xz of both its ends, size their
+  // heights, half its width and its height.
+  bool Bored(highp vec3 p, highp vec4 ends, highp vec4 size) {
+    highp vec2 d = ends.zw - ends.xy;
+    highp float k = clamp(dot(p.xz - ends.xy, d) / max(dot(d, d), 1.0), 0.0, 1.0);
+    highp float y = p.y - mix(size.x, size.y, k), off = length(p.xz - ends.xy - d * k);
+    // Nothing may lie on the pavement. Low ground beside it stays, or there
+    // are holes at the foot of the portal.
+    return off < size.z && y > (off < size.z - 1.7 ? -0.04 : 0.24) && y < size.w;
+  }
+
   void Surface(inout MaterialInputs material) {
     highp vec3 p = GetWorldPosition();
     highp vec4 t = material_params.tile;
     highp vec2 uv = (p.xz - t.xy) / t.z;
-    // A tunnel mouth is cut out of the hillside: xz of both ends.
+    // Tunnel mouths are cut out of the hillside, one for each direction.
     if (material_params.lift.w > 0.5) {
-      highp vec2 a = material_params.hole_a.xy, d = material_params.hole_a.zw - a;
-      highp float k = clamp(dot(p.xz - a, d) / max(dot(d, d), 1.0), 0.0, 1.0);
-      float y = p.y - mix(material_params.hole_b.x, material_params.hole_b.y, k);
-      // Nothing may lie on the pavement. Low ground beside it stays, or there
-      // are holes at the foot of the portal.
-      highp float off = length(p.xz - a - d * k), wide = material_params.hole_b.z;
-      if (off < wide && y > (off < wide - 1.7 ? -0.04 : 0.24) && y < material_params.hole_b.w) discard;
+      if (Bored(p, material_params.hole_a, material_params.hole_b) || Bored(p, material_params.hole_c, material_params.hole_d)) discard;
     }
 
     // Exact continuous world coordinates in kilometres (matches lib/world/regions.dart).

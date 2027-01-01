@@ -95,8 +95,9 @@ class GroundTile extends HeightGrid {
 
   bool ready = false, dropped = false;
 
-  /// A tunnel mouth to cut: both ends, half width and height.
-  (V3, V3, double, double)? hole;
+  /// Tunnel mouths to cut: both ends, half width and height. The shader has
+  /// room for two, one for each direction. The last ones count.
+  final holes = <(V3, V3, double, double)>[];
 
   /// Near tiles on the ocean come with a surf map. Low ground alone is not
   /// enough: pond beds are low too.
@@ -119,11 +120,13 @@ class GroundTile extends HeightGrid {
       'tile',
       vm.Vector4(x0 - origin.x, z0 - origin.z, size, samples.toDouble()),
     );
-    if (hole case (final a, final b, final wide, final tall)?) {
+    final cut = holes.reversed.take(2).toList();
+    for (var i = 0; i < cut.length; i++) {
+      final (a, b, wide, tall) = cut[i];
       ground.parameters
         ..setVec4('lift', vm.Vector4(step, base, 7, 1))
         ..setVec4(
-          'hole_a',
+          i == 0 ? 'hole_a' : 'hole_c',
           vm.Vector4(
             a.x - origin.x,
             a.z - origin.z, //
@@ -131,7 +134,10 @@ class GroundTile extends HeightGrid {
             b.z - origin.z,
           ),
         )
-        ..setVec4('hole_b', vm.Vector4(a.y, b.y, wide, tall));
+        ..setVec4(
+          i == 0 ? 'hole_b' : 'hole_d',
+          vm.Vector4(a.y, b.y, wide, tall),
+        );
     }
     water?.parameters.setVec4(
       'tile',

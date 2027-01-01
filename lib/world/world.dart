@@ -157,8 +157,8 @@ class World implements OpenGround, WaterBody {
   /// True when (x, z) lies on a paved side street or sidewalk (keeps plants off).
   bool Function(double x, double z)? onSideStreet;
 
-  /// Bored lengths of road, as start and end distances on the south line.
-  List<RoadRange> tunnels = const [];
+  /// Bored lengths of road, each as start and end distances on its own line.
+  List<(RoadLine, RoadRange)> tunnels = const [];
 
   final _near = <int, GroundTile>{}, _far = <int, GroundTile>{};
   final _absent = <int>{}, _asked = <int>{};
@@ -466,11 +466,11 @@ class World implements OpenGround, WaterBody {
   }
 
   void _bore(GroundTile t) {
-    for (final tunnel in tunnels) {
+    for (final (road, tunnel) in tunnels) {
       final a = tunnel.start, b = tunnel.end;
       final offset = tunnel is RoadTunnel ? tunnel.centreOffset : 0.0;
       V3 centre(double s) {
-        final p = south.at(s);
+        final p = road.at(s);
         return p.position + p.right * offset;
       }
 
@@ -489,13 +489,13 @@ class World implements OpenGround, WaterBody {
             math.min(p.z, q.z) > t.z0 + t.size + 60) {
           continue;
         }
-        final pave = Pavement.of(south.at((a + b) / 2));
-        t.hole = (
+        final pave = Pavement.of(road.at((a + b) / 2));
+        t.holes.add((
           p,
           q,
           math.max(-pave.left, pave.right) + offset.abs() + 1.6,
-          math.max(7.4, tunnelCeiling(tunnel, south) + .8),
-        );
+          math.max(7.4, tunnelCeiling(tunnel, road) + .8),
+        ));
       }
     }
   }

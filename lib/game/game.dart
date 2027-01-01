@@ -29,7 +29,7 @@ import '../world/light_sets.dart';
 import '../world/roadside/house_plan.dart';
 import '../world/roadside/placement.dart' show clearsRoad;
 import '../world/roadside/roadside.dart';
-import '../world/roadside/tunnel.dart' show tunnelLamps;
+import '../world/roadside/tunnel.dart' show otherBore, tunnelLamps;
 import '../world/secret_door.dart';
 import '../world/street/street_system.dart';
 import '../world/world.dart';
@@ -149,8 +149,15 @@ class Game {
         found.add(RoadBridge(from * road.step, i * road.step, height: 6));
       }
     }
-    return RoadFeatures(bridges: found)
-      ..neighbours = [world.south, ...world.norths];
+    return RoadFeatures(
+      bridges: found,
+      tunnels: [
+        for (final t in features.tunnels.all)
+          if (otherBore(t, world.south, world.norths)
+              case (final line, final own)? when identical(line, road))
+            own,
+      ],
+    )..neighbours = [world.south, ...world.norths];
   });
 
   static Future<Game> load(
@@ -278,7 +285,12 @@ class Game {
         );
       }
       ..onDropStreetTile = ((tile) => g.streets.removeTile(tile, g.collisions))
-      ..tunnels = features.tunnels.all
+      ..tunnels = [
+        for (final t in features.tunnels.all) ...[
+          (world.south, t),
+          ?otherBore(t, world.south, world.norths),
+        ],
+      ]
       ..landmark = ((road, s0, s1) {
         final f = identical(road, world.south) ? features : g._otherSide(road);
         return f.bridges.within(s0, s1).any((b) => b.arch || b.length > 90);

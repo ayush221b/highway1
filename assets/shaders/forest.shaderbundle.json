@@ -1,0 +1,5 @@
+{
+  "ForestMarch": {"type": "fragment", "file": "assets/shaders/forest_march.frag"},
+  "ForestSmooth": {"type": "fragment", "file": "assets/shaders/forest_smooth.frag"},
+  "ForestAir": {"type": "fragment", "file": "assets/shaders/forest_air.frag"}
+}

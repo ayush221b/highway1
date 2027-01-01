@@ -22,6 +22,7 @@ export 'store.dart';
 part 'keys.dart';
 part 'menus.dart';
 part 'journey.dart';
+part 'scenic.dart';
 part 'preferences.dart';
 part 'driving.dart';
 part 'photo.dart';

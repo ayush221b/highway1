@@ -8,11 +8,13 @@ import 'package:flutter/services.dart';
 import '../core/contracts.dart';
 import '../core/features.dart';
 import '../game/journey.dart';
+import '../game/scenic.dart';
 import '../game/speed_check.dart';
 import '../game/trip.dart';
 import 'settings.dart';
 import 'store.dart';
 
+export '../game/scenic.dart';
 export '../game/trip.dart';
 
 enum UiScreen {
@@ -20,6 +22,8 @@ enum UiScreen {
   start,
   journey,
   result,
+  scenic,
+  scenicEnd,
   wrecked,
   places,
   atlas,
@@ -36,6 +40,9 @@ enum UiScreen {
   speed,
 }
 
+/// What a gamepad can do in a menu.
+enum PadKey { up, down, left, right, press, back }
+
 /// What the opening draws over the picture right now.
 typedef FilmFrame = ({
   double black,
@@ -46,8 +53,8 @@ typedef FilmFrame = ({
   bool canSkip,
 });
 
-/// Parameters for an animated atlas travel scene ("Skip to the next place" or
-/// joining two story chapters).
+/// Parameters for an animated atlas travel scene ("Skip to the next place",
+/// joining two story chapters, or going to a scenic drive).
 class TravelPlan {
   const TravelPlan({
     required this.fromS,
@@ -55,15 +62,24 @@ class TravelPlan {
     required this.fromName,
     required this.toName,
     this.subtitle,
+    this.part,
     this.nextLegIndex,
     this.freshCar = false,
+    this.arrive,
   });
 
   final double fromS, toS;
   final String fromName, toName;
   final String? subtitle;
+
+  /// The part of the road at the other end, when it has a time and weather of
+  /// its own. It is always driven south.
+  final RoadPart? part;
   final int? nextLegIndex;
   final bool freshCar;
+
+  /// Runs on arrival, in place of saving the trip there.
+  final VoidCallback? arrive;
 }
 
 class GameUiModel extends ChangeNotifier {
@@ -77,6 +93,12 @@ class GameUiModel extends ChangeNotifier {
        _atlas = atlas,
        route = features ?? previewRoute,
        journey = Journey(route: features) {
+    scenic = Scenic(
+      route,
+      log: log,
+      done: _read('scenic'),
+      onDone: (done) => _write('scenic', done),
+    );
     _tripPlaces = _buildTripPlaces(places, atlas);
     _navigator = TripNavigator(
       places: _tripPlaces,
@@ -156,6 +178,7 @@ class GameUiModel extends ChangeNotifier {
 
   final RoadFeatures route;
   Journey journey;
+  late final Scenic scenic;
   final Store _store;
   List<RoadPlace> get places => route.places;
   final RoadModel? road;
@@ -268,6 +291,9 @@ class GameUiModel extends ChangeNotifier {
   ValueChanged<GameSettings>? onSettings;
   ValueChanged<bool>? onPhoto;
   VoidCallback? onLeaveLeg;
+
+  /// The trip's own car takes the place of the one lent for scenic drives.
+  VoidCallback? onTripBack;
   Future<void> Function()? onSavePicture;
 
   /// Moves the photo camera around, up and closer. [zoom] multiplies.
@@ -279,6 +305,15 @@ class GameUiModel extends ChangeNotifier {
 
   GameSettings _settings = const GameSettings();
   GameSettings get settings => _settings;
+
+  String? _read(String key) {
+    try {
+      return _store.read(key);
+    } catch (_) {
+      _storageError = true;
+      return null;
+    }
+  }
 
   void _write(String key, String value) {
     try {
@@ -349,7 +384,7 @@ class GameUiModel extends ChangeNotifier {
     final res = _navigator.evaluate(
       s: s,
       carHeading: carHeading,
-      activeLeg: journey.leg,
+      activeLeg: journey.leg ?? _scenicGoal,
       trackArrivals: detectArrivals,
       metric: _settings.units == Units.metric,
     );
@@ -424,6 +459,7 @@ class GameUiModel extends ChangeNotifier {
 
   /// Jump immediately to [target] ("Go there now").
   void jumpTo(TripPlace target, {String how = 'jump'}) {
+    _leaveLeg('place');
     log?.event('destination', {'place': target.name, 'how': how});
     if (_navigator.destination?.name == target.name) {
       _navigator.destination = null;
@@ -441,8 +477,8 @@ class GameUiModel extends ChangeNotifier {
   void travelByMap(TripPlace place) {
     log?.event('destination', {'place': place.name, 'how': 'map'});
     log?.event('skip', {'from': placeAt(s).name, 'to': place.name});
+    _leaveLeg('place');
     _navigator.destination = null;
-    _leaveLeg();
     _beginTravel(
       TravelPlan(
         fromS: s,
@@ -454,10 +490,31 @@ class GameUiModel extends ChangeNotifier {
     );
   }
 
+  /// What J, X or the plate over the map would do now: skip a quiet stretch,
+  /// or go to the next scenic drive once this one is over.
+  SkipOffer? get offer {
+    final now = scenic.drive;
+    if (now == null) return _guidance?.skipOffer;
+    final next = scenic.next;
+    if (!scenic.passed || next == null) return null;
+    final to = scenic.drives[next];
+    return SkipOffer(
+      fromName: now.title,
+      toPlace: TripPlace(name: to.title, s: to.start, description: to.brief),
+      distanceMetres: (to.start - s).abs(),
+      arriveS: to.start,
+      goingSouth: to.start > s,
+    );
+  }
+
   /// Trigger "Skip to the next place" when offered.
   void skipToNextPlace() {
-    final offer = _guidance?.skipOffer;
-    if (offer == null) return;
+    final offer = this.offer;
+    if (offer == null || travelling) return;
+    if (scenic.next case final next? when scenic.drive != null) {
+      scenic.take(s);
+      return _goToDrive(next, how: 'offer');
+    }
     log?.event('skip', {'from': offer.fromName, 'to': offer.toPlace.name});
     _beginTravel(
       TravelPlan(
@@ -470,11 +527,150 @@ class GameUiModel extends ChangeNotifier {
     );
   }
 
+  /// What the green sign says: the scenic drive while it lasts, otherwise the
+  /// last place passed.
+  String get sign => scenic.passed ? place : scenic.drive?.title ?? place;
+
+  /// The chapter or scenic drive the car is on, whose time and weather hold.
+  RoadPart? get part => journey.leg ?? scenic.drive;
+
+  /// Where the road leads until the end of a scenic drive. A place the driver
+  /// chose to drive to comes first.
+  RoadPart? get _scenicGoal =>
+      scenic.passed || destination != null ? null : scenic.drive;
+
+  /// Starts a scenic drive from the list, or [all] of them from the first.
+  void travelToDrive(int index, {bool all = false}) =>
+      _goToDrive(index, how: 'list', all: all);
+
+  void _goToDrive(int index, {required String how, bool? all}) {
+    if (index < 0 || index >= scenic.drives.length) return;
+    if (journey.leg != null) _leaveLeg();
+    if (how == 'list' && scenic.drive != null) scenic.leave(s, how);
+    _setTripAside();
+    _navigator.destination = null;
+    final drive = scenic.drives[index];
+    void begin() => scenic.start(index, how: how, all: all);
+    if ((drive.start - s).abs() < 1200) {
+      begin();
+      _start(drive.start);
+      _announce(drive);
+      return;
+    }
+    _beginTravel(
+      TravelPlan(
+        fromS: s,
+        toS: drive.start,
+        fromName: placeAt(s).name,
+        toName: drive.title,
+        part: drive,
+        freshCar: true,
+        arrive: () {
+          begin();
+          _arrive(drive.start);
+          _announce(drive);
+          _firstHelp();
+        },
+      ),
+    );
+  }
+
+  /// Shows a drive's name and what there is to see, as an arrival does. At
+  /// its end the same card says so.
+  void _announce(ScenicDrive drive, {bool over = false}) {
+    final metric = _settings.units == Units.metric;
+    _arrival = ArrivalNotice(
+      id: ++_arrivalSeq,
+      name: drive.title,
+      description: over
+          ? 'That was the whole drive. The road goes on.'
+          : drive.brief,
+      scenic: over
+          ? ''
+          : '${formatDistance(drive.length, metric: metric)}  ·  ${drive.minutes} min',
+      stretchIndex: guidance.stretchIndex,
+      placesFound: _visited.length,
+      totalPlaces: _tripPlaces.length,
+    );
+    notifyListeners();
+  }
+
+  /// Call once per frame of a scenic drive, with moving [dt].
+  void scenicFrame(double dt, double at) {
+    final before = scenic.index;
+    final finished = scenic.tick(dt, at);
+    if (scenic.drive case final drive? when scenic.index != before) {
+      _announce(drive);
+    }
+    if (!finished) return;
+    scenic.finishedAll ? showScenicEnd() : _announce(scenic.drive!, over: true);
+  }
+
+  /// After the last drive, or where the road itself ends.
+  bool roadEnd = false;
+  void showScenicEnd({bool roadEnd = false}) {
+    this.roadEnd = roadEnd;
+    onPause?.call();
+    _show(UiScreen.scenicEnd);
+  }
+
+  /// The trip's progress, kept as it was while a scenic drive is on.
+  ({
+    Set<String> visited,
+    double timePlayed,
+    double milesDriven,
+    String damage,
+    double damageTotal,
+    TripPlace? destination,
+  })?
+  _aside;
+
+  /// Whether the car on the road belongs to no saved trip.
+  bool get tripAside => _aside != null;
+
+  void _setTripAside() {
+    if (_aside != null) return;
+    _aside = (
+      visited: {..._visited},
+      timePlayed: _timePlayed,
+      milesDriven: _milesDriven,
+      damage: _damageJson,
+      damageTotal: _damageTotal,
+      destination: destination,
+    );
+  }
+
+  void _takeTripBack() {
+    final trip = _aside;
+    if (trip == null) return;
+    _aside = null;
+    _visited
+      ..clear()
+      ..addAll(trip.visited);
+    _timePlayed = trip.timePlayed;
+    _milesDriven = trip.milesDriven;
+    updateDamageSnapshot(trip.damage, trip.damageTotal);
+    _navigator.destination = trip.destination;
+    onTripBack?.call();
+  }
+
+  /// The door is the one thing found on a scenic drive that a trip keeps.
+  bool _saveSecret() {
+    final trip = activeTrip;
+    if (trip == null || trip.secret || !journey.secret) return false;
+    final found = trip.copyWith(secret: true);
+    if (!_saveStore.saveTrip(found)) return false;
+    _trips[_activeSlot] = found;
+    log?.event('save', {'slot': _activeSlot + 1, 'how': 'secret'});
+    return true;
+  }
+
   /// Join two Story chapters via the Atlas Travel Scene.
   void travelToLeg(int index) {
     if (index < 0 || index >= journey.legs.length || index > journey.next) {
       return;
     }
+    if (tripAside) _leaveLeg('story');
     final leg = journey.legs[index];
     final fromS = s;
     final fromName = placeAt(fromS).name;
@@ -492,6 +688,7 @@ class GameUiModel extends ChangeNotifier {
         fromName: fromName,
         toName: toName,
         subtitle: 'Chapter ${index + 1}  ·  ${leg.title}',
+        part: leg,
         nextLegIndex: index,
         freshCar: true,
       ),
@@ -531,30 +728,30 @@ class GameUiModel extends ChangeNotifier {
     _travelProgress = 0;
     travelling = false;
     if (plan == null) return;
+    if (plan.arrive case final arrive?) return arrive();
     if (plan.nextLegIndex case final legIdx?) {
       if (!journey.start(legIdx)) {
         _show(UiScreen.driving);
         return;
       }
       showLetter(journey.leg!.note);
-      s = plan.toS;
-      _lastDrivenS = s;
-      _navigator.resetPass(s);
-      place = placeAt(s).name;
-      _recomputeGuidance();
-      _show(UiScreen.driving);
-      if (onTravel == null) onStart?.call(s);
+      _arrive(plan.toS);
       return;
     }
-    s = plan.toS;
-    if (tripPlaceNamed(plan.toName)?.s == s) _visited.add(plan.toName);
+    if (tripPlaceNamed(plan.toName)?.s == plan.toS) _visited.add(plan.toName);
+    _arrive(plan.toS);
+    unawaited(saveTrip(capturePicture: true));
+  }
+
+  /// Hands over the car at the far end of the map.
+  void _arrive(double metres) {
+    s = metres;
     _lastDrivenS = s;
     _navigator.resetPass(s);
     place = placeAt(s).name;
     _recomputeGuidance();
     _show(UiScreen.driving);
     if (onTravel == null) onStart?.call(s);
-    unawaited(saveTrip(capturePicture: true));
   }
 
   /// The car shown during the fade may still belong to the previous drive.
@@ -581,6 +778,7 @@ class GameUiModel extends ChangeNotifier {
     bool checkpoint = false,
   }) async {
     if (travelling || speedChecking) return false;
+    if (tripAside) return _saveSecret();
     final keepSaved =
         journey.leg != null ||
         (!checkpoint && screen != UiScreen.driving && screen != UiScreen.pause);
@@ -634,7 +832,7 @@ class GameUiModel extends ChangeNotifier {
   }
 
   void checkpoint() {
-    if (travelling || journey.leg != null) return;
+    if (travelling || journey.leg != null || tripAside) return;
     unawaited(saveTrip(checkpoint: true, capturePicture: true));
   }
 
@@ -662,6 +860,7 @@ class GameUiModel extends ChangeNotifier {
     if (slot < 0 || slot >= TripSaveStore.slotCount) return;
     final trip = _trips[slot];
     if (trip == null) return;
+    _leaveLeg('trip');
     _activeSlot = slot;
     _saveStore.setActiveSlot(slot);
     _restoreProgress(trip);
@@ -683,6 +882,7 @@ class GameUiModel extends ChangeNotifier {
   void startNewTrip(int slot, {double at = 0}) {
     if (slot < 0 || slot >= TripSaveStore.slotCount) return;
     if (_trips[slot] != null) return;
+    _leaveLeg('trip');
     final trip = SavedTrip(
       slot: slot,
       s: at,
@@ -755,6 +955,8 @@ class GameUiModel extends ChangeNotifier {
     }
     _trips[slot] = trip;
     if (slot == _activeSlot) {
+      // The car on a scenic drive cannot resume into a trip, as in deleteTrip.
+      if (tripAside) quit();
       _restoreProgress(trip);
       _wireJourneyCallbacks();
       onLoadTrip?.call(trip);
@@ -779,8 +981,14 @@ class GameUiModel extends ChangeNotifier {
   /// How many screens are open on top of each other.
   int get depth => _stack.length;
 
-  /// The last thing used on the game: keys, mouse or touch.
+  /// The last thing used on the game: keys, mouse, touch or pad.
   String input = '';
+
+  /// Whether the driver holds a gamepad, so that hints name its buttons.
+  bool usingPad = false;
+
+  /// Takes a gamepad's buttons on every screen but the road.
+  ValueChanged<PadKey>? onPad;
 
   /// Told the name of the control that is selected, for tests in a browser.
   ValueChanged<String>? onSelected;
@@ -805,6 +1013,7 @@ class GameUiModel extends ChangeNotifier {
     assert(
       const {
         UiScreen.journey,
+        UiScreen.scenic,
         UiScreen.places,
         UiScreen.atlas,
         UiScreen.trips,
@@ -814,6 +1023,12 @@ class GameUiModel extends ChangeNotifier {
         UiScreen.photo,
       }.contains(panel),
     );
+    if (panel == UiScreen.scenic) {
+      log?.event('scenic_list', {
+        'from': screen.name,
+        'done': scenic.done.length,
+      });
+    }
     final wasDriving = screen == UiScreen.driving;
     _stack.add(panel);
     if (panel == UiScreen.photo) onPhoto?.call(true);
@@ -837,6 +1052,7 @@ class GameUiModel extends ChangeNotifier {
 
   void back() {
     if (screen == UiScreen.result) return keepDriving();
+    if (screen == UiScreen.scenicEnd) return roadEnd ? quit() : resume();
     if (screen == UiScreen.wrecked) return restart();
     if (screen == UiScreen.driving) return pause();
     if (screen == UiScreen.pause) return resume();
@@ -864,6 +1080,7 @@ class GameUiModel extends ChangeNotifier {
   }
 
   void startLeg(int index) {
+    if (tripAside) _leaveLeg('story');
     if (!journey.start(index)) return;
     showLetter(journey.leg!.note);
     _start(journey.leg!.start);
@@ -885,9 +1102,15 @@ class GameUiModel extends ChangeNotifier {
     _show(UiScreen.wrecked);
   }
 
-  void _leaveLeg() {
-    if (journey.leg == null) return;
+  /// Ends the chapter or the scenic drive, and gives back the driver's own
+  /// time and weather. [how] says where a scenic drive was left for.
+  void _leaveLeg([String how = 'menu']) {
+    if (journey.leg == null && !tripAside) return;
     journey.leave();
+    if (tripAside) {
+      scenic.leave(s, how);
+      _takeTripBack();
+    }
     onLeaveLeg?.call();
   }
 
@@ -910,6 +1133,10 @@ class GameUiModel extends ChangeNotifier {
     _recomputeGuidance();
     _show(UiScreen.driving);
     onStart?.call(s);
+    _firstHelp();
+  }
+
+  void _firstHelp() {
     if (!_seenHelp && !speedChecking && screen == UiScreen.driving) {
       onPause?.call();
       open(UiScreen.controls);

@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import '../core/contracts.dart';
 import 'clearance.dart';
+import 'forest_trees.dart';
 import 'tree_data.dart';
 import 'tree_planting.dart';
 
@@ -63,6 +64,9 @@ class TreeLibrary {
   final List<MeshGeometry> models;
   late final MeshGeometry riverPortrait = _riverPortrait();
 
+  /// The redwoods of a grove as High draws them.
+  late final Forest forest;
+
   static Future<TreeLibrary> load(Texture2D distant) async {
     const sampling = TextureSampling(maxMipmapLevels: 6);
     final (data, material, bark, sprays) = await (
@@ -81,15 +85,27 @@ class TreeLibrary {
       bounds.include(mesh);
       models.add(mesh.build());
     }
-    return TreeLibrary._(material, models, bounds);
+    return TreeLibrary._(material, models, bounds)
+      ..forest = await Forest.load();
   }
 }
 
 class _Tree {
-  _Tree(this.x, this.z, this.index, this.picture, this.source);
+  _Tree(
+    this.x,
+    this.z,
+    this.index,
+    this.picture,
+    this.source, {
+    required this.redwood,
+  }) : variant = Forest.variantAt(x, z);
   final InstancedMesh source;
   final double x, z;
   final int index, picture;
+
+  /// Whether High draws it as one of its own redwoods, and which kind.
+  final bool redwood;
+  final int variant;
 }
 
 /// Reuse the same instance buffers as the camera moves. The distant batch
@@ -135,6 +151,23 @@ class TreeStand extends TreePlanting {
   final InstancedMesh pictures;
   final _backdrop = Node(name: 'Distant trees');
   late final InstancedMesh _redwoods = _addRedwoods();
+  final _redwoodCards = Node(name: 'River redwoods');
+  late final InstancedMesh _portraits = _addPortraits();
+  final _portraitCards = Node(name: 'Distant redwoods');
+
+  InstancedMesh _addPortraits() {
+    final mesh = InstancedMesh(
+      geometry: library.forest.portrait,
+      material: library.forest.material,
+    );
+    _backdrop.add(
+      _portraitCards
+        ..visible = _deep
+        ..shadowCastingMode = ShadowCastingMode.off
+        ..addComponent(InstancedMeshComponent(mesh)),
+    );
+    return mesh;
+  }
 
   InstancedMesh _addRedwoods() {
     final mesh = InstancedMesh(
@@ -142,7 +175,8 @@ class TreeStand extends TreePlanting {
       material: library.material,
     );
     _backdrop.add(
-      Node(name: 'River redwoods')
+      _redwoodCards
+        ..visible = !_deep
         ..shadowCastingMode = ShadowCastingMode.off
         ..addComponent(InstancedMeshComponent(mesh)),
     );
@@ -214,8 +248,22 @@ class TreeStand extends TreePlanting {
     _back = math.max(_back, z);
     final source = river && model == TreeModel.redwood ? _redwoods : pictures;
     final picture = source.addInstance(_transform, color: _color);
+    final redwood = model == TreeModel.redwood;
+    if (redwood) {
+      final cell = _color.a;
+      _color.a = (Forest.variantAt(lx, lz) + .5) / 4;
+      _portraits.addInstance(_transform, color: _color);
+      _color.a = cell;
+    }
     (_cells[key] ??= []).add(
-      _Tree(lx, lz, model.index * 4 + variant * 2, picture, source),
+      _Tree(
+        lx,
+        lz,
+        model.index * 4 + variant * 2,
+        picture,
+        source,
+        redwood: redwood,
+      ),
     );
     _x = double.infinity;
   }
@@ -243,6 +291,21 @@ class TreeStand extends TreePlanting {
     return false;
   }
 
+  /// At High the redwoods of a grove shade the ground, the mist and each other
+  /// as far as the sun's picture reaches, not only the nearest ones.
+  bool get deep => _deep;
+  bool _deep = false;
+  set deep(bool value) {
+    if (value == _deep) return;
+    _deep = value;
+    _x = double.infinity;
+    _redwoodCards.visible = !value;
+    _portraitCards.visible = value;
+  }
+
+  static const _shadeReach = 168.0;
+  double get _span => _deep ? _shadeReach : 114;
+
   void follow(V3 eye, {double reach = 4096, V3? prepare}) {
     // Whole batches past the shader fade don't need a draw. Test the
     // planted bounds since a sidewalk can extend past its parent tile.
@@ -252,7 +315,7 @@ class TreeStand extends TreePlanting {
     _backdrop.visible = distance2 < reach * reach;
     var focus = eye;
     var showBatches = true;
-    if (distance2 > 114 * 114) {
+    if (distance2 > _span * _span) {
       if (prepare != null) {
         final px = math.max(
           0.0,
@@ -262,7 +325,7 @@ class TreeStand extends TreePlanting {
           0.0,
           math.max(_front - prepare.z, prepare.z - _back),
         );
-        if (px * px + pz * pz <= 114 * 114) {
+        if (px * px + pz * pz <= _span * _span) {
           focus = prepare;
           showBatches = false;
         }
@@ -282,14 +345,23 @@ class TreeStand extends TreePlanting {
     // World coordinates survive floating-origin changes. Use planar distance
     // here and in grove.fmat so an uphill tree doesn't vanish early.
     final cx = (x / _cell).floor(), cz = (z / _cell).floor();
-    for (var i = cx - 3; i <= cx + 3; i++) {
-      for (var j = cz - 3; j <= cz + 3; j++) {
+    final cells = _deep ? 4 : 3;
+    for (var i = cx - cells; i <= cx + cells; i++) {
+      for (var j = cz - cells; j <= cz + cells; j++) {
         final trees = _cells[(i, j)];
         if (trees == null) continue;
         for (final t in trees) {
           final a = t.x - x, b = t.z - z, d = a * a + b * b;
           // Extend each shader band by four metres, just beyond one
           // update step. A grove has many overlapping crowns overhead.
+          if (_deep && t.redwood) {
+            if (d > _shadeReach * _shadeReach) continue;
+            final which = _forest + 3 * t.variant;
+            _place(t, which);
+            if (d < 50 * 50) _place(t, which + 1);
+            if (d > 36 * 36 && d < 138 * 138) _place(t, which + 2);
+            continue;
+          }
           final redwood = t.index ~/ 4 == TreeModel.redwood.index;
           if (d > (redwood ? 84 * 84 : 114 * 114)) continue;
           if (d < (redwood ? 30 * 30 : 44 * 44)) _place(t, t.index);
@@ -302,8 +374,17 @@ class TreeStand extends TreePlanting {
     }
   }
 
+  /// Batches of the redwoods at High: for each kind their shade, near, middle.
+  static final _forest = TreeModel.values.length * 4;
+
   void _place(_Tree tree, int index) {
+    final deep = index >= _forest;
     final batch = _batches.putIfAbsent(index, () {
+      if (deep) {
+        final (mesh, child) = library.forest.batch(index - _forest);
+        node.add(child);
+        return _Batch(mesh, child);
+      }
       final mesh = InstancedMesh(
         geometry: library.models[index],
         material: library.material,
@@ -321,10 +402,10 @@ class TreeStand extends TreePlanting {
     if (at < batch.assigned.length && batch.assigned[at] == tree) {
       return;
     }
-    final model = TreeModel.values[index ~/ 4];
+    final model = deep ? null : TreeModel.values[index ~/ 4];
     tree.source.instanceTransformAt(tree.picture, _transform);
     tree.source.instanceColorAt(tree.picture, _color);
-    final scale = 1.0 / model.width;
+    final scale = model == null ? 1.0 : 1.0 / model.width;
     _transform.scaleByDouble(scale, 1, scale, 1);
     if (at == batch.assigned.length) {
       batch.assigned.add(tree);

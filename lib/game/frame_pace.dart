@@ -5,13 +5,20 @@ import 'graphics_card.dart';
 /// How much picture to draw. Each level gives up what costs most and shows
 /// least before the next.
 enum PictureStep {
-  full('High', pixels: double.infinity, plants: 240, shadows: (2, 1280, 245)),
+  full(
+    'High',
+    pixels: double.infinity,
+    plants: 240,
+    shadows: (2, 1280, 245),
+    groves: true,
+  ),
   lean(
     'High with less detail far away',
     pixels: 5200000,
     plants: 170,
     shadows: (2, 1280, 130),
     mirrors: false,
+    groves: true,
   ),
   medium(
     'Medium',
@@ -51,6 +58,7 @@ enum PictureStep {
     required this.plants,
     required this.shadows,
     this.mirrors = true,
+    this.groves = false,
     this.mixed = true,
     this.coarse = false,
     this.looks = 8,
@@ -74,6 +82,11 @@ enum PictureStep {
 
   /// Whether the car's paint mirrors what it passes.
   final bool mirrors;
+
+  /// Whether redwood groves get their own trees, floor and air, and the car a
+  /// deeper paint. Both kinds of High do, or Auto would swap the forest each
+  /// time it goes from one to the other.
+  final bool groves;
 
   /// Whether the light of two skies is mixed while one turns into the other.
   final bool mixed;

@@ -34,6 +34,8 @@ import 'world/thin.dart';
 /// Test hooks: ?go=place or ?go=metres starts driving at once, ?auto=1 lets the car drive
 /// itself, ?view=inside picks a camera, ?hour= and ?bare=1 hide the display.
 /// ?card=Apple+M1 makes Auto start as on that graphics chip.
+/// ?scenic=number starts that scenic drive, &run=all all of them from there,
+/// &left=metres close to its end.
 /// ?speedcheck=1 is for players too: a fixed drive, then how it ran.
 final _ask = Uri.base.queryParameters;
 final _trial = _ask['trial'] == null ? null : Trial(_ask['trial']!);
@@ -203,9 +205,12 @@ class _GamePageState extends State<GamePage> {
         game.testCamera = (V3(a, b, c), V3(d, e, f), g);
       }
       final go = _ask['go'] ?? '';
+      final nth = (int.tryParse(_ask['scenic'] ?? '') ?? 0) - 1;
+      final scenic = _ui.scenic.drives.asMap()[nth];
       final start = _speedCheck != null
           ? SpeedCheck.start
           : double.tryParse(go) ??
+                scenic?.start ??
                 game.features.places.where((p) => p.name == go).firstOrNull?.s;
       if (start case final at? when at.isFinite) {
         game.selfDriving = _ask['auto'] == '1' || _speedCheck != null;
@@ -219,7 +224,16 @@ class _GamePageState extends State<GamePage> {
         game.glide = double.tryParse(_ask['glide'] ?? '') ?? 0;
         game.opened();
         _ui.ready();
-        _ui.start(at);
+        if (scenic != null) {
+          _ui
+            ..s = at
+            ..travelToDrive(nth, all: _ask['run'] == 'all');
+          if (double.tryParse(_ask['left'] ?? '') case final left?) {
+            unawaited(game.drive(scenic.end - left, fresh: true));
+          }
+        } else {
+          _ui.start(at);
+        }
         if (_ui.firstDrive) _ui.back();
         if (_ask['dest'] case final destName?) {
           if (_ui.tripPlaceNamed(destName) case final target?) {
@@ -234,6 +248,12 @@ class _GamePageState extends State<GamePage> {
             _ui.open(UiScreen.trips);
           case 'pause':
             _ui.pause();
+          case 'start':
+            _ui.quit();
+          case 'scenic':
+            _ui
+              ..quit()
+              ..open(UiScreen.scenic);
         }
       } else {
         // Give up only when nothing moves any more: a slow phone may need a
@@ -404,14 +424,19 @@ class _GamePageState extends State<GamePage> {
     final (steps, size, reach) = step.shadows;
     g.sky
       ..rich = step == PictureStep.full
+      ..groves = step.groves
+      ..warming = step.groves && g.covered
       ..mixed = step.mixed
       ..shadowSteps = steps
       ..shadowSize = size
       ..shadowReach = reach;
     // During the opening, HDR sky reflections light the paint directly without
     // re-rendering 6 cubemap faces every second frame.
-    g.carView.localReflections = step.mirrors && g.phase != Phase.opening;
+    g.carView
+      ..localReflections = step.mirrors && g.phase != Phase.opening
+      ..deep = step.groves;
     g.world.growth.reach = step.plants;
+    g.world.fine = step.groves;
     g.lamps.most = step.lamps;
     g.world.patches.coarse = step.coarse;
     Slant.looks = step.looks;
@@ -595,7 +620,8 @@ class _GamePageState extends State<GamePage> {
         'dest': _ui.destination?.name ?? '',
         'wrongWay': guid.wrongWay,
         'visited': _ui.visitedPlaces.length,
-        'skip': guid.skipOffer?.toPlace.name ?? '',
+        'skip': _ui.offer?.toPlace.name ?? '',
+        'scenic': _ui.scenic.drive?.slug ?? '',
         'slot': _ui.activeSlot + 1,
         'dented': g.damage.total > 0,
       }).toJS;

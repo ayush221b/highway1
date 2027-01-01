@@ -40,6 +40,7 @@ try {
   await press('Escape'); await screen('start'); ok('settings go back to Settings', await sel() === 'Settings', await sel());
   await pick('Credits'); await screen('credits'); await shot('9-credits'); await press('Backspace'); await screen('start');
   await pick('Story mode'); await screen('journey'); await shot('10-story'); await press('Escape'); await screen('start');
+  await pick('Scenic drives'); await screen('scenic'); await shot('10-scenic'); await press('Escape'); await screen('start');
   await pick('Choose a place'); await screen('places'); for (let i = 0; i < 12; i++) await press('ArrowDown'); await press('Enter'); await shot('11-places'); await press('Escape'); await screen('start');
   await pick('Start from Vista Point'); await screen('controls'); await shot('12-controls'); await press('Enter'); await screen('driving'); await p.waitForFunction(() => JSON.parse(globalThis.gameState).phase === 'driving', {timeout: 30000});
   await hold('ArrowUp', 1500); await press('KeyP'); ok('P opens photo mode', await screen('photo')); await wait(600); await shot('13-photo'); await hold('ArrowRight', 1300); await hold('Equal', 500); await wait(600); await shot('14-photo-turned');

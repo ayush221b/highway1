@@ -154,11 +154,40 @@ class Growth {
   ].map((bed) => bed.node);
 
   double reach = 240;
+
+  /// Whether groves are drawn with the redwoods of High. Between those grow
+  /// sword ferns, not the tufts of grass of the other levels.
+  bool get fine => _fine;
+  bool _fine = false;
+  set fine(bool value) {
+    if (value == _fine) return;
+    _fine = value;
+    _clearNear();
+    if (value) {
+      for (final t in _stands.keys) {
+        if (!_brakes.containsKey(t)) _brake(t);
+      }
+    }
+  }
+
+  void _brake(GroundTile t, {bool urgent = false}) => work.add(
+    _growBrakes(t),
+    urgent: urgent,
+    keep: () => _stands.containsKey(t),
+  );
+
+  final _brakes = <GroundTile, List<_Bed>>{};
+  static const _brakeSize = 64.0, _brakeReach = 56.0;
+  final _beams = <GroundTile, Node>{};
   double _thickness = 1;
   double get thickness => _thickness;
   set thickness(double value) {
     if (value == _thickness) return;
     _thickness = value;
+    _clearNear();
+  }
+
+  void _clearNear() {
     for (final bed in _near.values) {
       bed.dropped = true;
       if (bed.node.parent != null) root.remove(bed.node);
@@ -262,12 +291,116 @@ class Growth {
       urgent: urgent,
       keep: () => !beds.first.dropped,
     );
+    if (fine) _brake(t, urgent: urgent);
+  }
+
+  /// Sword ferns for High. They stand in brakes, close together, with bare
+  /// duff between. A job of its own: no other level grows or keeps them, and
+  /// they only ask for room, so every plant of the others stays where it is.
+  Iterable<void> _growBrakes(GroundTile t) sync* {
+    final stand = _stands[t], bed = _trees[t]?.last;
+    if (stand == null || bed == null || _brakes.containsKey(t)) return;
+    final beds = _brakes[t] = [];
+    if (![
+      for (final x in [t.x0, t.x0 + t.size / 2, t.x0 + t.size])
+        for (final z in [t.z0, t.z0 + t.size / 2, t.z0 + t.size])
+          RegionSample.at(x, z, 0),
+    ].any((r) => r.redwoodCanyon > .28)) {
+      return;
+    }
+    final town = _townCovers[t];
+    final buildings = PlantingClearance.fromBytes(t.buildings, t.x0, t.z0);
+    final brakes = <(int, int), InstancedMesh>{};
+    for (var lz = 4.5; lz < t.size; lz += 9) {
+      for (var lx = 4.5; lx < t.size; lx += 9) {
+        final x = t.x0 + lx, z = t.z0 + lz;
+        final cls = t.classAt(x, z), clear = clearOf(x, z);
+        if (cls == 0 || cls == 7 || clear < 1.5 || clear > 24) continue;
+        if (RegionSample.at(x, z, t.height(x, z)).redwoodCanyon < .30 ||
+            buildings.hits(x, z, pad: 5) ||
+            (town?.onStreet(lx, lz, margin: 5) ?? false)) {
+          continue;
+        }
+        final own = math.Random(
+          ((x * 8).floor() * 73856093) ^ ((z * 8).floor() * 19349663),
+        );
+        final thick =
+            math.sin(x * .11 + 2 * math.sin(z * .07)) *
+                math.sin(z * .13 + 1.4) +
+            .30;
+        final count = (thick * 27).clamp(2, 32).round();
+        for (var f = 0; f < count; f++) {
+          final fx = x + (own.nextDouble() - .5) * 9.4;
+          final fz = z + (own.nextDouble() - .5) * 9.4;
+          final sc = .70 + .70 * own.nextDouble() * own.nextDouble();
+          if (fx < t.x0 ||
+              fx >= t.x0 + t.size ||
+              fz < t.z0 ||
+              fz >= t.z0 + t.size ||
+              clearOf(fx, fz) < .55 + sc * .7 ||
+              t.normal(fx, fz).y < .60 ||
+              stand.hasTreeNear(fx, fz, 1.1)) {
+            continue;
+          }
+          final fy = t.height(fx, fz);
+          // Only asked, not taken: the plants of other levels stand here
+          // too, and must find the same room.
+          if (!(clearance?.canStand(Footprint(V3(fx, fy, fz), sc * .6, sc)) ??
+              true)) {
+            continue;
+          }
+          final yaw = own.nextDouble() * math.pi * 2;
+          final cf = math.cos(yaw) * sc, sf = math.sin(yaw) * sc;
+          _m.setValues(
+            cf,
+            0,
+            -sf,
+            0,
+            0,
+            sc * (.8 + .4 * own.nextDouble()),
+            0,
+            0,
+            sf,
+            0,
+            cf,
+            0,
+            fx - bed.x,
+            fy - .04,
+            fz - bed.z,
+            1,
+          );
+          final v = .95 + own.nextDouble() * .45;
+          _c.setValues(v * (.9 + .25 * own.nextDouble()), v, v * .85, 1);
+          brakes
+              .putIfAbsent(
+                ((fx / _brakeSize).floor(), (fz / _brakeSize).floor()),
+                () => InstancedMesh(
+                  geometry: library.forest.fern,
+                  material: library.forest.material,
+                ),
+              )
+              .addInstance(_m, color: _c);
+        }
+      }
+      yield null;
+      if (bed.dropped) return;
+    }
+    for (final MapEntry(:key, :value) in brakes.entries) {
+      final node = Node(name: 'Sword ferns')
+        ..visible = false
+        ..shadowCastingMode = ShadowCastingMode.off
+        ..addComponent(InstancedMeshComponent(value));
+      bed.node.add(node);
+      beds.add(_Bed(node, key.$1 * _brakeSize, key.$2 * _brakeSize));
+    }
   }
 
   void removeTile(GroundTile t) {
     obstacles?.drop(t);
     _stands.remove(t);
     _ferns.remove(t);
+    _beams.remove(t);
+    _brakes.remove(t);
     _townCovers.remove(t);
     for (final b in _trees.remove(t) ?? const <_Bed>[]) {
       _trunkBeds.remove(_bedKey(b));
@@ -284,10 +417,17 @@ class Growth {
     final treeReach = 4096.0 / (1 + 15 * shade * shade);
     library.material.parameters
       ..setFloat('time', time)
-      ..setFloat('reach', treeReach);
+      ..setFloat('reach', treeReach)
+      ..setFloat('fine', fine ? 1 : 0);
+    library.forest.material.parameters
+      ..setFloat('time', time)
+      ..setFloat('reach', treeReach)
+      ..setFloat('day', ((sunHeight + .12) * 5).clamp(0.0, 1.0));
     for (final stand in _stands.values) {
       if (stand.node.parent != null) {
-        stand.follow(eye, reach: treeReach, prepare: prepare);
+        stand
+          ..deep = fine
+          ..follow(eye, reach: treeReach, prepare: prepare);
       }
     }
     // The four small-plant beds contain only scrub now. All their cards
@@ -308,14 +448,27 @@ class Growth {
         final dx = eye.x - bed.x, dz = eye.z - bed.z;
         final x = dx - dx.clamp(0.0, _fernSize);
         final z = dz - dz.clamp(0.0, _fernSize);
-        bed.node.visible = x * x + z * z < _fernReach * _fernReach;
+        bed.node.visible = !fine && x * x + z * z < _fernReach * _fernReach;
       }
+    }
+    for (final beds in _brakes.values) {
+      for (final bed in beds) {
+        final dx = eye.x - bed.x, dz = eye.z - bed.z;
+        final x = dx - dx.clamp(0.0, _brakeSize);
+        final z = dz - dz.clamp(0.0, _brakeSize);
+        bed.node.visible = fine && x * x + z * z < _brakeReach * _brakeReach;
+      }
+    }
+    // At High the mist itself is lit, see ForestAir. Painted shafts would
+    // lie across it at the wrong slant.
+    for (final beam in _beams.values) {
+      beam.visible = !fine;
     }
     final sb = sunbeamMaterial;
     if (sb != null) {
       sb.parameters
         ..setFloat('time', time)
-        ..setFloat('strength', ((sunHeight - 0.05) * 3.0).clamp(0.0, 1.0));
+        ..setFloat('strength', ((sunHeight - .02) * 12).clamp(0.0, 1.0));
     }
     _updateBirds(eye, time);
   }
@@ -1835,7 +1988,10 @@ class Growth {
         beds.add(_Bed(child, i * _fernSize, j * _fernSize));
       }
     }
-    attach(sunbeams, shadows: false);
+    if (sunbeams != null && sunbeams.instanceCount > 0) {
+      attach(sunbeams, shadows: false);
+      _beams[t] = heroBed.node.children.last;
+    }
   }
 
   _CropKind _cropForRegion(RegionSample r, int hash) {
@@ -2257,7 +2413,7 @@ class Growth {
     // dark speckled wild-grass tufts on top of ground.fmat's crisp micro turf.
     if (urbanLawn > 0.45 || bedRegion.goldenGatePark > 0.45) return;
     // A closed canopy has duff and sword fern, little meadow grass.
-    if (bedRegion.redwoodCanyon > .5 && layer != 0) return;
+    if (bedRegion.redwoodCanyon > .5 && (layer != 0 || fine)) return;
 
     for (var i = 0; i < tries; i++) {
       if (i % 100 == 99) yield null;

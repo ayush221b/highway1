@@ -90,3 +90,10 @@ To rebuild with Python, NumPy and Pillow, download the originals above into
 ```sh
 python3 tool/sky/prepare.py .work/source
 ```
+
+## Redwood groves at High
+
+The bark, needle sprays, fern fronds, forest floor and distant trees in
+`assets/world/forest` are drawn by `tool/plants/forest_art.py` from random
+numbers, and the trees are grown by `lib/world/redwood_model.dart`. No
+photographs or models by others are in them.

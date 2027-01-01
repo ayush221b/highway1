@@ -41,8 +41,9 @@ To play on a phone or tablet on the same Wi-Fi, run `./phone.sh` and open the ad
 | Back on the road | R | B |
 | Map | M | |
 | Photo mode | P | View |
+| Travel by map, or go to the next scenic drive, when it is offered | J | X |
 | Pause, or go back | Esc | Menu |
-| Menus | Arrow keys, then Enter | |
+| Menus | Arrow keys, then Enter | D-pad, then A |
 | On the map | Arrows for the next place, W A S D to move, + and − to zoom, C for your car, L for all places | |
 | Photo camera | Arrow keys, + and −, H to hide the buttons, Enter to save | |
 
@@ -52,6 +53,7 @@ To play on a phone or tablet on the same Wi-Fi, run `./phone.sh` and open the ad
 - **Two drives with the most detail.** Golden Gate to Pigeon Point, through San Francisco, Devil's Slide and Half Moon Bay. Then Carmel to McWay Falls, through Big Sur. The rest of the road comes from map data alone and is plainer.
 - **A map that knows the way.** 75 places along the route with pictures. Pick one and the game guides you there, and shows how far you have come.
 - **Saved trips.** Three of them, saved as you drive. Export one to a file to keep it or move it to another computer.
+- **Scenic drives.** The nine loveliest parts of the road, 3 to 12 minutes each, in the light that suits them. Pick one, or drive them all in an hour.
 - **Story mode.** Mrs Hudson's car has to get to Hearst Castle. Ten short chapters, each with one simple aim, and a few words from her before every one.
 - **A real car.** Tyres, suspension, weight, gears and nine kinds of ground, simulated 240 times a second. Slide it and the tyres smoke and mark the road; lean on a wall and it throws sparks. Help with steering for people on a keyboard, which you can switch off.
 - **Ten beaches.** Follow a brown sign down to the sand at Pacifica, Pescadero, Monterey and seven more. Tyre tracks last until a wave takes them. Wade in too far and the engine coughs, then the sea takes the car.

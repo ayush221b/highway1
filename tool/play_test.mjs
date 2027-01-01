@@ -392,6 +392,67 @@ try {
   s = await until(s => s.phase === 'driving' && s.screen === 'driving' && s.s > at('Carmel-by-the-Sea', -500), 30000);
   ok('skip arrives just outside Carmel', s.s > at('Carmel-by-the-Sea', -500) && s.s < at('Carmel-by-the-Sea'), JSON.stringify(s));
 
+  // Scenic drives: from the list to the end of one, on to the next, and out again. The saved trip must not notice.
+  await fresh(`?go=${at('Pigeon Point')}&auto=1&glide=70`);
+  await phase('driving', 40000);
+  await wait(700);
+  await press('Escape');
+  await screen('pause');
+  await pick('Quit to start');
+  await screen('start');
+  await wait(900);
+  const trip = () => p.evaluate(() => JSON.stringify(['save.1', 'activeSlot', 'position.gate', 'bodywork'].map(k => localStorage.getItem('highway1.' + k)))), kept = await trip();
+  await pick('Scenic drives');
+  s = await screen('scenic');
+  ok('Scenic drives open from the start menu', s.screen === 'scenic' && (await events('scenic_list')).at(-1)?.from === 'start');
+  await wait(900);
+  await shot('scenic-list');
+  await pick('Golden Gate Bridge');
+  s = await until(s => s.phase === 'driving' && s.scenic, 40000);
+  ok('a scenic drive starts at its first metre, in its own light', s.scenic === 'golden-gate-bridge' && s.s < at('Vista Point', 200) &&
+    Math.abs(s.hour - 16.5) < .1 && !s.skip && (await events('scenic_start')).at(-1)?.how === 'list', JSON.stringify(s));
+  s = await until(s => s.skip, 150000);
+  ok('its end offers the next one and the car rolls on', s.screen === 'driving' && s.skip === 'Devil’s Slide' &&
+    s.s >= at('Golden Gate Toll Plaza') && (await events('scenic_done')).at(-1)?.seconds > 20, JSON.stringify(s));
+  const rolled = s.s;
+  await shot('scenic-offer');
+  s = await until(s => s.s > rolled + 100, 9000);
+  await press('KeyJ');
+  await screen('travel', 5000);
+  await shot('scenic-travel');
+  s = await until(s => s.phase === 'driving' && s.scenic === 'devils-slide', 40000);
+  ok('the offer leads to the next drive', s.s >= at('Pacifica', 690) && s.s < at('Pacifica', 1200) && !s.skip &&
+    (await events('scenic_next')).at(-1)?.to === 'devils-slide', JSON.stringify(s));
+  // Out again with a gamepad: Menu, down to the last line, A.
+  await p.evaluate(() => {
+    const pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({length: 17}, () => ({value: 0})) };
+    navigator.getGamepads = () => [pad];
+    globalThis.padPress = async i => { pad.buttons[i].value = 1; await new Promise(r => setTimeout(r, 150)); pad.buttons[i].value = 0; await new Promise(r => setTimeout(r, 200)); };
+  });
+  const padPress = i => p.evaluate(i => globalThis.padPress(i), i);
+  await padPress(9);
+  s = await screen('pause');
+  await shot('scenic-pause');
+  for (let i = 0; i < 15 && (await selected()) !== 'Quit to start'; i++) await padPress(13);
+  await padPress(0);
+  s = await screen('start');
+  ok('a gamepad pauses and quits', s.screen === 'start' && s.phase === 'menu' && !s.scenic &&
+    (await events('scenic_left')).at(-1)?.drive === 'devils-slide', JSON.stringify(s));
+  await wait(900);
+  ok('scenic drives leave the saved trip alone', (await trip()) === kept);
+  ok('the finished drive is remembered', await p.evaluate(() => localStorage.getItem('highway1.scenic') === 'golden-gate-bridge'));
+  // The last of them all, from just before its end.
+  await fresh('?scenic=9&run=all&left=300&auto=1');
+  s = await screen('scenicEnd', 90000);
+  ok('driving them all ends with a closing sheet', s.screen === 'scenicEnd' && s.phase === 'paused' &&
+    (await events('scenic_all_done')).length === 1, JSON.stringify(s));
+  await wait(500);
+  await shot('scenic-end');
+  await press('Escape');
+  s = await phase('driving');
+  ok('and the road goes on', s.screen === 'driving' && s.scenic === 'ragged-point' && !s.skip, JSON.stringify(s));
+  ok('still nothing in the saved trip', (await trip()) === kept);
+
   // Drive into Pigeon Point to trigger arrival banner and discovery.
   await fresh(`?go=${at('Pigeon Point', -420)}&auto=1`);
   await phase('driving', 40000);
@@ -412,5 +473,5 @@ try {
   ok('returning to the door keeps the original discovery',
     s.phase === 'driving' && (await events('secret_found')).length === 1);
   ok('only game-server requests', external.length === 0, external.slice(0, 3).join(' '));
-  const log = await p.evaluate(() => JSON.parse(localStorage.getItem('highway1.log') ?? '[]').map(e => e.event)); ok('play is logged on the device', ['game_open', 'drive_start', 'camera', 'back_on_road', 'photo_mode', 'setting', 'drive_end', 'route_finished', 'destination', 'arrived', 'skip', 'save', 'load', 'map'].every(e => log.includes(e)), [...new Set(log)].join(' ')); ok('no errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  const log = await p.evaluate(() => JSON.parse(localStorage.getItem('highway1.log') ?? '[]').map(e => e.event)); ok('play is logged on the device', ['game_open', 'drive_start', 'camera', 'back_on_road', 'photo_mode', 'setting', 'drive_end', 'route_finished', 'destination', 'arrived', 'skip', 'save', 'load', 'map', 'scenic_start', 'scenic_done'].every(e => log.includes(e)), [...new Set(log)].join(' ')); ok('no errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } finally { await closeBrowser(b); srv.close(); } console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);

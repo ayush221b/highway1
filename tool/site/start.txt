@@ -72,6 +72,7 @@ assets/flutter_scene_generated/manifest.json
 assets/flutter_scene_generated/opengl_es/material.materials.e0890b9b.fmat.json
 assets/flutter_scene_generated/opengl_es/material.materials.e0890b9b.index.json
 assets/flutter_scene_generated/opengl_es/material.materials.e0890b9b.shaderbundle
+assets/flutter_scene_generated/opengl_es/shaderbundle.forest.33ff298a.shaderbundle
 assets/flutter_scene_generated/opengl_es/shaderbundle.variants.3859ff2f.shaderbundle
 assets/flutter_scene_generated/opengl_es/shadervariants.variants.206eb40a.json
 assets/FontManifest.json

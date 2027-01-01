@@ -82,17 +82,28 @@ class _Driving extends StatelessWidget {
           child: _Select(
             model,
             (m) => (
-              m.guidance.skipOffer?.toPlace.name,
+              m.offer?.toPlace.name,
               m.settings.units,
-              (m.guidance.skipOffer?.distanceMetres ?? 0) ~/ 100,
+              (m.offer?.distanceMetres ?? 0) ~/ 100,
+              m.usingPad,
             ),
             (_) {
-              final offer = model.guidance.skipOffer;
+              final offer = model.offer;
               if (offer == null) return const SizedBox.shrink();
-              final dist = formatDistance(
-                offer.distanceMetres,
-                metric: model.settings.units == Units.metric,
-              );
+              final to = offer.toPlace.name;
+              final String text;
+              if (model.scenic.next case final next?) {
+                final minutes = model.scenic.drives[next].minutes;
+                text = narrow
+                    ? 'Next: $to'
+                    : 'Next drive: $to  ·  $minutes min';
+              } else {
+                final dist = formatDistance(
+                  offer.distanceMetres,
+                  metric: model.settings.units == Units.metric,
+                );
+                text = narrow ? 'Map to $to' : 'Travel by map to $to  ·  $dist';
+              }
               return _Plate(
                 color: Coast.ink,
                 child: TextButton(
@@ -115,17 +126,11 @@ class _Driving extends StatelessWidget {
                         color: Coast.yellow,
                       ),
                       const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          narrow
-                              ? 'Map to ${offer.toPlace.name}'
-                              : 'Travel by map to ${offer.toPlace.name}  ·  $dist',
-                        ),
-                      ),
+                      Flexible(child: Text(text)),
                       if (!touch && !narrow) ...[
                         const SizedBox(width: 8),
                         Text(
-                          'J',
+                          model.usingPad ? 'X' : 'J',
                           style: _type(largeMap ? 22 : 16, color: Coast.faded),
                         ),
                       ],
@@ -213,7 +218,7 @@ class _Driving extends StatelessWidget {
               children: [
                 _Select(
                   model,
-                  (m) => (m.place, _aim(m), m.guidance, m.settings.units),
+                  (m) => (m.sign, _aim(m), m.guidance, m.settings.units),
                   (data) => _Place(
                     data.$1,
                     data.$2,
@@ -549,12 +554,22 @@ class _ArrivalTitleState extends State<_ArrivalTitle>
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    CoastProgressBar(
-                      model: widget.model,
-                      dark: true,
-                      compact: true,
-                    ),
+                    if (n.scenic case final drive?) ...[
+                      if (drive.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          drive,
+                          style: _type(small ? 15 : 18, color: Coast.yellow),
+                        ),
+                      ],
+                    ] else ...[
+                      const SizedBox(height: 12),
+                      CoastProgressBar(
+                        model: widget.model,
+                        dark: true,
+                        compact: true,
+                      ),
+                    ],
                   ],
                 ),
               ),

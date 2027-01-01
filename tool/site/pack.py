@@ -61,6 +61,7 @@ def entry(job):
         if kind == 'h': return name, 2, heights(b)
         if kind == 'c': return name, 3, cover(b)
         if kind == 'jpg': o = io.BytesIO(); Image.open(io.BytesIO(b)).convert('RGB').save(o, 'WEBP', quality=80, method=4); return name, 0, min(o.getvalue(), b, key=len)
+    if '/world/forest/' in name: return name, 0, b # small already; bark.jpg holds heights, not colours
     if name.startswith('assets/assets/') and b[:4] == b'\x89PNG' and Image.open(io.BytesIO(b)).mode in ('RGB', 'RGBA'):
         w = picture(b, lossless=True, quality=80, exact=True); assert Image.open(io.BytesIO(w)).convert('RGBA').tobytes() == Image.open(io.BytesIO(b)).convert('RGBA').tobytes(), name; return name, 0, min(w, b, key=len)
     if name.startswith('assets/assets/world/') and kind == 'jpg' and not name.endswith('_nor.jpg'): return name, 0, min(picture(b, quality=90), b, key=len)
@@ -80,13 +81,17 @@ def main():
     assets = {str(p.relative_to(GAME)): p for p in GAME.rglob('*') if p.is_file() and p.name not in ('.gitignore', '.last_build_id')}
     basics = {'road/'+f: ROAD/f for f in ('beaches.json', 'features.json', 'index.json', 'road.json', 'towns.json', 'road.bin', 'north.bin')}
     first = [n for n in start if n in assets and n not in loose and not n.endswith(('.js', '.mjs'))]
-    more = [n for n in assets if n.startswith('assets/') and n not in first]
+    # Only High asks for the forest, so it travels by itself.
+    forest = [n for n in assets if n.startswith('assets/assets/world/forest/')]
+    # Pictures of the scenic drives, for whoever opens their list.
+    scenic = [n for n in assets if n.startswith('assets/assets/scenic/')]
+    more = [n for n in assets if n.startswith('assets/') and n not in first and n not in forest and n not in scenic]
     r = np.fromfile(ROAD/'road.bin', STATION); near, far = defaultdict(list), defaultdict(list)
     for p in (ROAD/'n').glob('*.h'):
         i, j = map(int, p.stem.split('_')); s = int(np.hypot(r['x']-i*1024-512, r['z']-j*1024-512).argmin())*4; near[s//SEGMENT].append((s, p.stem))
     for p in (ROAD/'f').glob('*.h'):
         i, j = map(int, p.stem.split('_')); s = int((np.hypot(r['x']-i*8192-4096, r['z']-j*8192-4096) < 24000).argmax())*4; far[s//FAR].append((s, p.stem))
-    groups = [('start', [(n, assets[n]) for n in first]+list(basics.items())), ('more', [(n, assets[n]) for n in more])]
+    groups = [('start', [(n, assets[n]) for n in first]+list(basics.items())), ('more', [(n, assets[n]) for n in more]), ('high', [(n, assets[n]) for n in forest]), ('scenic', [(n, assets[n]) for n in scenic])]
     for label, sets, d, kinds in (('road', near, 'n', ('h', 'jpg', 'c', 's.png', 'p', 'bl', 'st', 'w')), ('far', far, 'f', ('h', 'jpg'))):
         for k in sorted(sets): groups.append((f'{label}-{k:03d}', [(f'road/{d}/{t}.{e}', ROAD/d/f'{t}.{e}') for _, t in sorted(sets[k]) for e in kinds if (ROAD/d/f'{t}.{e}').exists()]))
     index, total = {'packs': [], 'where': {}}, 0
@@ -99,7 +104,7 @@ def main():
                 name, size = write(label, part); k = len(index['packs']); index['packs'].append([name, size]); total += size
                 for n, _, _ in part: # squares by name only, so that the list stays short
                     index['where'][n.split('.')[0] if n.startswith(('road/n/', 'road/f/')) else n] = k
-            if label in ('start', 'more') or label.endswith('0'): print(label, len(jobs), 'files,', [round(index['packs'][-1-i][1]/1e6, 1) for i in range(len(parts))], 'MB', flush=True)
+            if label in ('start', 'more', 'high', 'scenic') or label.endswith('0'): print(label, len(jobs), 'files,', [round(index['packs'][-1-i][1]/1e6, 1) for i in range(len(parts))], 'MB', flush=True)
     (OUT/'packs.json').write_text(json.dumps(index, separators=(',', ':')))
     print(len(index['packs']), 'packs,', round(total/1e6), 'MB in all, from', round(sum(p.stat().st_size for _, g in groups for _, p in g)/1e6), 'MB in', sum(len(g) for _, g in groups), 'files')
 

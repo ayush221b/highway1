@@ -83,6 +83,8 @@ class Trial {
       g.sky.settle(g.conditions);
     }
     if (_number('grass') case final v?) g.world.growth.reach = v;
+    if (!on('air')) g.sky.air?.enabled = false;
+    if (!on('grove')) g.world.fine = false;
     for (final bed in g.world.growth.beds) {
       if (!on('plants')) {
         bed.visible = false;

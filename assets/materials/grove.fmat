@@ -7,6 +7,7 @@ material {
   parameters: [
     { type: float, name: time, default: 0 },
     { type: float, name: reach, default: 4096 },
+    { type: float, name: fine, default: 0 },
     { type: sampler2d, name: bark, hint: default_white },
     { type: sampler2d, name: sprays, hint: default_white },
     { type: sampler2d, name: distant, hint: default_white },
@@ -29,7 +30,9 @@ vertex {
     // Collapse invisible bands before rasterisation. Tall distant cards
     // otherwise cover the entire screen while passing underneath a crown.
     if ((kind > 3.5 && (d <= stops.z || d >= material_params.reach)) || (kind < 1.5 && d >= stops.y) ||
-        (kind > 1.5 && kind < 3.5 && (d <= stops.x || d >= stops.w))) {
+        (kind > 1.5 && kind < 3.5 && (d <= stops.x || d >= stops.w)) ||
+        // High draws every redwood with redwood.fmat.
+        (cell == 5.0 && material_params.fine > 0.5)) {
       vertex.world_position = foot;
       return;
     }

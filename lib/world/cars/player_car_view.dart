@@ -65,7 +65,9 @@ class PlayerCarView {
   late final _probe = ReflectionProbeComponent(
     weight: 0,
     extents: vm.Vector3(9, 4, 9),
-    faceResolution: 64,
+    // Only High uses it, see [localReflections]: trunks and gaps of sky have
+    // to be told apart in the lacquer.
+    faceResolution: 128,
     near: .25,
     far: 45,
     affectDiffuse: false,
@@ -73,6 +75,20 @@ class PlayerCarView {
     refreshMode: ReflectionProbeRefreshMode.onDemand,
   );
   bool localReflections = true;
+
+  /// At High the colour lies in a deep, flaked coat under thin clear lacquer:
+  /// the sun spreads red through it, and only the lacquer glints.
+  bool _deep = false;
+  set deep(bool value) {
+    if (value == _deep) return;
+    _deep = value;
+    _paint
+      ..metallicFactor = value ? .58 : .32
+      ..roughnessFactor = value ? .36 : .215
+      ..clearcoatRoughness = value ? .030 : .068
+      ..normalScale = value ? .16 : .075;
+  }
+
   final _glass = _finish(.012, .034, .04, .065, .24)
     ..alphaMode = AlphaMode.blend
     ..ior = 1.72

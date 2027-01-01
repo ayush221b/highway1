@@ -5,6 +5,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../core/contracts.dart';
+import 'forest_air.dart';
 import 'regions.dart';
 
 const _rad = math.pi / 180;
@@ -183,6 +184,20 @@ class Atmosphere {
     ..frustumCulled = false;
   bool rich = true;
 
+  /// Shade between things and mist among the trunks, in the redwoods at High.
+  ForestAir? air;
+
+  /// How much of a forest by day this is at High, 0 to 1. Light under the
+  /// crowns is dim, warm from the brown floor, and bright where sun gets in.
+  double get forest => _deep * _regRedwood;
+
+  /// Whether groves are drawn deep; `PictureStep.groves`.
+  bool groves = true;
+
+  /// Draws the air once behind a loading cover, so that its shaders are ready
+  /// before the first trees.
+  bool warming = false;
+
   /// Whether the light of two skies is mixed. It costs every lit pixel about
   /// a fifth more, and only shows while one turns into the other.
   bool mixed = true;
@@ -206,6 +221,7 @@ class Atmosphere {
 
   late SkyState _state;
   double get night => _state.night;
+  double get sunHeight => _state.sun.y;
   double get wetness => _state.wetness;
 
   /// Used by the viewer to time the frames that rebind a sky texture.
@@ -245,7 +261,7 @@ class Atmosphere {
     cloudShadowScale: .003,
     cloudShadowSharpness: .45,
   );
-  double _time = 0, _coast = 1, _quality = 1, _exposureBias = 0;
+  double _time = 0, _coast = 1, _quality = 1, _deep = 1, _exposureBias = 0;
   V3? _lastEye, _shoreSample;
   bool _regSettled = false;
   double _regFogBank = 0, _regHaze = 0, _regRedwood = 0;
@@ -257,6 +273,7 @@ class Atmosphere {
   Future<void> load(Conditions c) async {
     _state = SkyState(c);
     _quality = rich ? 1 : 0;
+    _deep = groves ? 1 : 0;
     _sky = await loadFmatSky('$_dir/coast.fmat');
     _rain = await loadFmatMaterial('$_dir/streaks.fmat');
     node.mesh = Mesh(_drops(), _rain);
@@ -281,6 +298,7 @@ class Atmosphere {
       bloomThreshold: 1.12,
       fogEnabled: true,
     );
+    scene.addRenderPass(air = await ForestAir.load());
     _base = look();
     _other = look();
     _volume = EnvironmentVolume(settings: _other);
@@ -325,6 +343,7 @@ class Atmosphere {
     _time += dt;
     _state.update(dt, c);
     _quality = _ease(_quality, rich ? 1 : 0, dt, .18);
+    _deep = _ease(_deep, groves ? 1 : 0, dt, .18);
     final s = _state;
     final sun = s.sun, h = s.elevation;
     final turn = bearingOverride == null
@@ -377,7 +396,8 @@ class Atmosphere {
     final lightLevel =
         (daylight + .11 * s.night + .19 * warm * (1 - s.night)) *
         (1 + .82 * s.cloud - .08 * s.rain + .76 * mist) *
-        (1.0 - 0.08 * _regRedwood);
+        (1.0 - 0.08 * _regRedwood) *
+        (1 - .54 * forest);
     final fog =
         vm.Vector3(
           (.31 + .48 * sunset + .30 * mist) * _regFogR,
@@ -398,6 +418,17 @@ class Atmosphere {
         (.190 + .035 * _regWarmth - .085 * _regRedwood - .015 * _regCool),
         (.161 + .015 * _regWarmth - .005 * _regRedwood),
         (.119 - .025 * _regWarmth - .042 * _regRedwood + .012 * _regCool),
+      );
+    // Under the crowns little sky is left. What light there is has come through
+    // needles and off the brown floor.
+    final under = forest;
+    _bounce
+      ..skyColor.setFrom(
+        _bounce.skyColor * (1 - under) + vm.Vector3(.160, .157, .083) * under,
+      )
+      ..groundColor.setFrom(
+        _bounce.groundColor * (1 - under) +
+            vm.Vector3(.173, .131, .080) * under,
       );
     final open = lightLevel * (1 - .54 * night) * shade;
     _bounce
@@ -454,7 +485,8 @@ class Atmosphere {
             .045 * _regWarmth -
             .12 * s.rain -
             .08 * mist +
-            .05 * _regRedwood
+            .05 * _regRedwood -
+            .06 * forest
         ..bloomEnabled = bloom > .001
         ..bloomIntensity = bloom
         ..fogColor = fog
@@ -476,8 +508,8 @@ class Atmosphere {
     final moon = 1 - _smooth(-10, -3, h);
     final colour = vm.Vector3(
       _regSunR,
-      (.95 - .44 * warm) * _regSunG,
-      (.87 - .66 * warm) * _regSunB,
+      (.95 - .44 * warm) * _regSunG * (1 - .07 * forest),
+      (.87 - .66 * warm) * _regSunB * (1 - .24 * forest),
     );
     final up = h * _rad, horizontal = math.cos(up);
     final angle = turn - latitudeHour * 15 * _rad;
@@ -515,13 +547,14 @@ class Atmosphere {
       )
       ..color = sign > 0 ? vm.Vector3(.61, .73, 1) : colour
       ..intensity =
-          (direct * (4.5 - 1.75 * warm) * redwoodFilter + .22 * moon) *
+          (direct * (4.5 - 1.75 * warm) * redwoodFilter * (1 + .55 * forest) +
+              .22 * moon) *
           (1 - cover)
       ..shadowMaxDistance = shadowReach
       ..shadowFadeRange = shadowReach * 58 / 245
       ..shadowMapResolution = shadowSize
       ..shadowCascadeCount = math.max(1, shadowSteps)
-      ..shadowSoftness = .042 + .035 * warm + .06 * cover
+      ..shadowSoftness = .042 + .035 * warm + .06 * cover + .045 * forest
       ..shadowStrength = strength
       ..castsShadow = shadowSteps > 0 && strength > .02
       ..shadowAmbientStrength = .055 * (1 - cover)
@@ -531,8 +564,25 @@ class Atmosphere {
         (origin.x - _time * 5) * .003,
         (origin.z - _time * 1.8) * .003,
       );
+    _forestAir(eye, origin, fog, daylight);
     _precipitation(dt, eye, origin, daylight);
     _lastEye = eye;
+  }
+
+  void _forestAir(V3 eye, V3 origin, vm.Vector3 fog, double daylight) {
+    final air = this.air;
+    if (air == null) return;
+    final forest = this.forest;
+    air
+      ..enabled = forest > .02 || warming
+      ..strength = forest;
+    if (!air.enabled) return;
+    air
+      ..place(eye, origin, _time, eye.y - 3)
+      ..haze = _base.fogDensity
+      ..toSun.setFrom(-_light.direction)
+      ..sky.setFrom((fog * .30 + vm.Vector3(.085, .092, .078) * daylight) * .6)
+      ..sun.setFrom(_light.color * (_light.intensity * .42));
   }
 
   double _coastalBank(double dt, V3 eye) {

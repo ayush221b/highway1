@@ -2,7 +2,7 @@
 // the game as if it had been downloaded by itself. Without packs.json next to the game, nothing here does anything.
 (() => {
   const root = new URL('.', document.baseURI), web = window.fetch.bind(window);
-  const types = {json: 'application/json', wasm: 'application/wasm', png: 'image/png', jpg: 'image/jpeg', mp3: 'audio/mpeg', m4a: 'audio/mp4'};
+  const types = {json: 'application/json', wasm: 'application/wasm', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mp3: 'audio/mpeg', m4a: 'audio/mp4'};
   const flat = blob => new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
   const open = [
     blob => blob.arrayBuffer(),

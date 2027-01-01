@@ -8,6 +8,7 @@ material {
     { type: vec4, name: world_km, default: [0, 0, 1, 0] },
     { type: float, name: detail, default: 1 },
     { type: float, name: wetness, default: 0 },
+    { type: float, name: fine, default: 0 },
     { type: vec4, name: hole_a, default: [0, 0, 0, 0] },
     { type: vec4, name: hole_b, default: [0, 0, 0, 0] },
     { type: sampler2d, name: relief_v, stage: vertex, hint: default_black },
@@ -17,6 +18,7 @@ material {
     { type: sampler2d, name: scrub, hint: default_white },
     { type: sampler2d, name: rock_col, hint: default_white },
     { type: sampler2d, name: rock_nor, hint: default_normal },
+    { type: sampler2d, name: floor_col, hint: default_white },
   ],
 }
 
@@ -58,6 +60,61 @@ fragment {
                  textureGrad(rock_col, p.xz, dx.xz, dy.xz).rgb * w.y +
                  textureGrad(rock_col, p.xy, dx.xy, dy.xy).rgb * w.z;
     return dot(texel, vec3(0.78, 1.34, 0.41));
+  }
+
+  // One of the two sheets of floor_col: 0 litter, 1 sorrel.
+  vec3 Sheet(highp vec2 at, float which, vec2 dx, vec2 dy) {
+    vec2 uv = (vec2(which, 0.0) + 0.03125 + fract(at) * 0.9375) * vec2(0.5, 1.0);
+    return textureGrad(floor_col, uv, dx * vec2(0.46875, 0.9375), dy * vec2(0.46875, 0.9375)).rgb;
+  }
+
+  // The floor of a redwood grove at High: dead sprigs and cones on dark duff,
+  // carpets of sorrel, moss where a bank is steep, rock where it is a wall.
+  void Grove(highp vec3 p, vec3 n, float dist, out vec3 color, out vec3 normal, out float open) {
+    highp vec2 q = p.xz / 1024.0;
+    vec3 cover = texture(scrub, q * 23.0).rgb - 0.5;
+    vec3 broad = texture(scrub, mat2(3.0, 2.0, -2.0, 3.0) * q * 2.0).rgb - 0.5;
+    highp vec2 flat_at = q * 341.0;
+    highp vec2 turned = mat2(3.0, 2.0, -2.0, 3.0) * q * 67.0;
+    vec2 dx = dFdx(flat_at), dy = dFdy(flat_at), tx = dFdx(turned), ty = dFdy(turned);
+    vec3 a = Sheet(flat_at, 0.0, dx, dy), b = Sheet(turned, 0.0, tx, ty);
+    float pick = smoothstep(-0.10, 0.12, cover.r + 0.6 * broad.g + 0.8 * (dot(b, vec3(0.6)) - dot(a, vec3(0.6))));
+    vec3 litter = mix(a, b, pick);
+    float level = smoothstep(0.80, 0.93, n.y);
+    vec3 leaves = Sheet(flat_at.yx * (301.0 / 341.0), 1.0, dx.yx * 0.883, dy.yx * 0.883);
+    float tall = dot(leaves, vec3(0.5, 1.6, 0.4));
+    float carpet = smoothstep(-0.02, 0.10, cover.g * 1.1 + 1.2 * broad.b - 0.12 + 0.55 * tall) * level;
+    float bump = dot(litter, vec3(0.9, 0.9, 0.4));
+    color = litter * vec3(0.66, 0.56, 0.50) * (0.95 + 1.3 * broad.r + 0.9 * cover.b);
+    // Moss and bare earth on the banks.
+    float moss = smoothstep(-0.06, 0.13, cover.g + 0.7 * broad.r) * (1.0 - smoothstep(0.90, 0.97, n.y));
+    vec3 earth = vec3(0.082, 0.052, 0.034) * (0.75 + 1.3 * cover.b + 5.0 * dot(b, vec3(0.5)));
+    color = mix(color, earth, (1.0 - level) * 0.6);
+    color = mix(color, vec3(0.046, 0.062, 0.016) * (0.55 + 7.0 * dot(b, vec3(0.4)) + cover.r), moss * 0.85);
+    color = mix(color, leaves * vec3(0.58, 0.50, 0.42) * (1.0 + 1.6 * cover.r), carpet);
+    bump = mix(bump, tall * 1.3, carpet);
+    float cliff = 1.0 - smoothstep(0.50, 0.70, n.y + 0.4 * cover.r);
+    if (cliff > 0.001) {
+      vec3 w = n * n;
+      w /= w.x + w.y + w.z;
+      highp vec3 r = p * (83.0 / 1024.0);
+      float stone = Strata(r, w, dFdx(r), dFdy(r));
+      vec3 rock = mix(vec3(0.075, 0.070, 0.062), vec3(0.150, 0.132, 0.106), smoothstep(0.55, 1.5, stone)) * stone;
+      rock = mix(rock, vec3(0.046, 0.062, 0.016) * stone, 0.55 * smoothstep(-0.02, 0.16, cover.g + broad.r));
+      color = mix(color, rock, cliff);
+      bump = mix(bump, stone * 0.22, cliff);
+    }
+    // The sprigs stand out of the ground as far as they are lighter than it.
+    float close = 1.0 - smoothstep(14.0, 42.0, dist);
+    normal = n;
+    if (close > 0.0) {
+      vec3 px = dFdx(p), py = dFdy(p), u = cross(py, n), v = cross(n, px);
+      float det = dot(px, u);
+      vec3 slope = (u * dFdx(bump) + v * dFdy(bump)) * sign(det);
+      normal = normalize(n - 0.05 * close * slope / max(abs(det), 1e-6) * min(1.0, 0.012 / max(1e-4, length(px))));
+    }
+    normal = normalize(normal + vec3(cover.r, 0.0, cover.g) * 0.5);
+    open = mix(0.55, 1.0, smoothstep(0.0, 0.16, bump));
   }
 
   void Surface(inout MaterialInputs material) {
@@ -106,6 +163,17 @@ fragment {
     vec3 n = GetWorldNormal();
     n *= n.y < 0.0 ? -1.0 : 1.0;
     float dist = length(v_viewvector);
+    float grove = material_params.fine * clamp(wRedwood * 2.0, 0.0, 1.0) * (1.0 - smoothstep(170.0, 270.0, dist));
+    if (grove > 0.999) {
+      vec3 floor_rgb, floor_n;
+      float floor_open;
+      Grove(p, n, dist, floor_rgb, floor_n, floor_open);
+      material.base_color = vec4(floor_rgb * mix(1.0, 0.62, material_params.wetness), 1.0);
+      material.normal = floor_n;
+      material.roughness = mix(0.95, 0.5, material_params.wetness * 0.8);
+      material.occlusion = floor_open;
+      material.specular = 0.25;
+    } else {
     float detail = material_params.detail;
     float close = detail * (1.0 - smoothstep(105.0, 190.0, dist));
     float micro = detail * (1.0 - smoothstep(26.0, 88.0, dist));
@@ -353,5 +421,14 @@ fragment {
     material.normal = n;
     material.roughness = mix(mix(0.94, mix(0.32, 0.13, beachSand), wet), 0.45, material_params.wetness * 0.8);
     material.specular = mix(0.40, 1.0, wet);
+    if (grove > 0.0) {
+      vec3 floor_rgb, floor_n;
+      float floor_open;
+      Grove(p, normalize(GetWorldNormal()), dist, floor_rgb, floor_n, floor_open);
+      material.base_color.rgb = mix(material.base_color.rgb, floor_rgb * mix(1.0, 0.62, material_params.wetness), grove);
+      material.normal = normalize(mix(material.normal, floor_n, grove));
+      material.occlusion = mix(1.0, floor_open, grove);
+    }
+    }
   }
 }

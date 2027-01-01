@@ -190,7 +190,8 @@ class World implements OpenGround, WaterBody {
   double dressReach = 850;
   static const sectionLength = RoadSection.length;
 
-  int get pending => _loading + work.length;
+  int get pending =>
+      _loading + work.length + (growth.library.forest.filling ? 12 : 0);
 
   /// Grows with every step of building and every file that arrives.
   int get built => work.steps + _arrived;
@@ -216,6 +217,38 @@ class World implements OpenGround, WaterBody {
   }
 
   int get tileCount => _near.length + _far.length;
+
+  /// How high the sun stands: the sine of its angle, below 0 at night.
+  double sunHeight = .5;
+
+  /// Whether redwood groves get the trees, the floor and the road of High.
+  bool get fine => growth.fine;
+  set fine(bool value) {
+    if (value == growth.fine) return;
+    final forest = growth.library.forest;
+    if (value && !forest.ready) {
+      unawaited(forest.fill());
+      return;
+    }
+    growth.fine = value;
+    if (value) {
+      pavement.parameters.setTextureSource('floor_col', forest.floor);
+    }
+    pavement.parameters.setFloat('fine', value ? 1 : 0);
+    for (final t in _near.values) {
+      if (t.ready) _floor(t);
+    }
+  }
+
+  void _floor(GroundTile t) {
+    t.ground.parameters.setFloat('fine', fine ? 1 : 0);
+    if (fine) {
+      t.ground.parameters.setTextureSource(
+        'floor_col',
+        growth.library.forest.floor,
+      );
+    }
+  }
 
   double _wet = 0;
 
@@ -470,6 +503,7 @@ class World implements OpenGround, WaterBody {
   void _place(GroundTile t) {
     t.place(origin);
     if (_wet > 0) t.ground.parameters.setFloat('wetness', _wet);
+    if (fine) _floor(t);
     t.water?.parameters.setVec4('frame', _frame);
   }
 
@@ -527,7 +561,7 @@ class World implements OpenGround, WaterBody {
       'grove',
       RegionSample.at(eye.x, eye.z, eye.y).redwoodCanyon,
     );
-    growth.tick(eye, time, prepare: prep);
+    growth.tick(eye, time, sunHeight: sunHeight, prepare: prep);
     for (final t in _near.values) {
       if (t.ready) t.water?.parameters.setFloat('time', time);
     }

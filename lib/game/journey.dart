@@ -3,9 +3,20 @@ import '../core/features.dart';
 
 enum LegState { ready, running, done, failed }
 
+/// Part of the road with a time of day and weather of its own: a chapter of
+/// the story, or a scenic drive.
+abstract interface class RoadPart {
+  String get title;
+  String get brief;
+  double get start;
+  double get end;
+  double get hour;
+  Weather get weather;
+}
+
 /// A leg always requires reaching [end]. Optional rules apply together,
 /// including on the frame the car crosses the line.
-class Leg {
+class Leg implements RoadPart {
   const Leg(
     this.title,
     this.note,
@@ -27,8 +38,12 @@ class Leg {
 
   /// What Mrs Hudson, whose car it is, writes before the chapter.
   final String note;
-  final String title, brief, aim;
+  @override
+  final String title, brief;
+  final String aim;
+  @override
   final double start, end, hour;
+  @override
   final Weather weather;
   final bool stop, noTouch;
   final String? noHardKnock;
@@ -82,6 +97,7 @@ RoadFeatures _preview() {
   const names = [
     'Vista Point',
     'Golden Gate Bridge',
+    'Golden Gate Toll Plaza',
     'San Francisco',
     'Lake Street',
     'Daly City',
@@ -93,6 +109,7 @@ RoadFeatures _preview() {
     'El Granada',
     'Half Moon Bay',
     'San Gregorio',
+    'Pescadero State Beach',
     'Bean Hollow',
     'Pigeon Point',
     'Año Nuevo',
@@ -107,8 +124,11 @@ RoadFeatures _preview() {
     'Monterey',
     'Carmel-by-the-Sea',
     'Point Lobos',
+    'Granite Canyon Bridge',
     'Garrapata Creek Bridge',
+    'Rocky Creek Bridge',
     'Bixby Creek Bridge',
+    'Little Sur River',
     'Andrew Molera State Park',
     'Big Sur Village',
     'McWay Falls',

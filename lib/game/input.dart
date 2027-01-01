@@ -5,9 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:web/web.dart' as web;
 
 import '../core/contracts.dart';
+import '../ui/model.dart' show PadKey;
 
 /// Things a driver can press that are not driving itself.
-enum Press { pause, camera, resetCar, photo, lookBack }
+enum Press { pause, camera, resetCar, photo, lookBack, travel }
 
 /// Keyboard, gamepad and touch, merged into one raw request.
 class DriverControls {
@@ -34,6 +35,7 @@ class DriverControls {
     if (e is KeyUpEvent) _keys.remove(e.logicalKey);
     if (e is! KeyDownEvent || e.synthesized) return false;
     _keys.add(e.logicalKey);
+    usingPad = false;
     switch (e.logicalKey) {
       case LogicalKeyboardKey.escape:
         _presses.add(Press.pause);
@@ -62,6 +64,7 @@ class DriverControls {
   }
 
   DriveInput read() {
+    _drove = true;
     var steer = 0.0, throttle = 0.0, brake = 0.0, hand = 0.0;
     if (_held(LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.keyA)) {
       steer -= 1;
@@ -95,6 +98,7 @@ class DriverControls {
       _edge(1, button(1), () => _presses.add(Press.resetCar));
       _edge(9, button(9), () => _presses.add(Press.pause));
       _edge(8, button(8), () => _presses.add(Press.photo));
+      _edge(2, button(2), () => _presses.add(Press.travel));
     }
 
     final touch = _touch;
@@ -107,6 +111,37 @@ class DriverControls {
       shiftDown: _down,
     );
     _up = _down = false;
+    return out;
+  }
+
+  /// Whether the road came after the last menu. What is still held then, like
+  /// the handbrake, was not meant for the menu.
+  bool _drove = false;
+
+  /// The buttons pressed since the last frame, for menus. The left stick
+  /// works like the D-pad.
+  List<PadKey> menu() {
+    final out = <PadKey>[], held = _drove;
+    _drove = false;
+    for (final pad in _pads()) {
+      double axis(int i) =>
+          i < pad.axes.length ? (pad.axes.toDart[i]).toDartDouble : 0;
+      double button(int i) => i < pad.buttons.length ? pad.buttons[i].value : 0;
+      for (final (i, stick, key) in [
+        (12, -axis(1), PadKey.up),
+        (13, axis(1), PadKey.down),
+        (14, -axis(0), PadKey.left),
+        (15, axis(0), PadKey.right),
+        (0, 0.0, PadKey.press),
+        (1, 0.0, PadKey.back),
+        (9, 0.0, PadKey.back),
+      ]) {
+        _edge(i, math.max(button(i), stick), () {
+          if (!held) out.add(key);
+        });
+      }
+    }
+    if (out.isNotEmpty) usingPad = true;
     return out;
   }
 

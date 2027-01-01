@@ -82,7 +82,9 @@ class _KeysState extends State<_Keys> {
     _screen = model.screen;
     _depth = model.depth;
     _touch = model.touch;
-    model.addListener(_changed);
+    model
+      ..addListener(_changed)
+      ..onPad = _pad;
     FocusManager.instance.addListener(_focusMoved);
     HardwareKeyboard.instance.addHandler(_strayKey);
     _whenDrawn();
@@ -92,15 +94,21 @@ class _KeysState extends State<_Keys> {
   void didUpdateWidget(_Keys old) {
     super.didUpdateWidget(old);
     if (old.model == model) return;
-    old.model.removeListener(_changed);
-    model.addListener(_changed);
+    old.model
+      ..removeListener(_changed)
+      ..onPad = null;
+    model
+      ..addListener(_changed)
+      ..onPad = _pad;
     _left.clear();
     _changed();
   }
 
   @override
   void dispose() {
-    model.removeListener(_changed);
+    model
+      ..removeListener(_changed)
+      ..onPad = null;
     FocusManager.instance.removeListener(_focusMoved);
     HardwareKeyboard.instance.removeHandler(_strayKey);
     _scope.dispose();
@@ -129,8 +137,12 @@ class _KeysState extends State<_Keys> {
     _whenDrawn();
   }
 
+  /// How long this screen has been up.
+  final _shown = Stopwatch()..start();
+
   void _whenDrawn() {
     _ready = false;
+    _shown.reset();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // The focus manager tidies up after a frame. Let it finish first.
       scheduleMicrotask(() {
@@ -407,7 +419,7 @@ class _KeysState extends State<_Keys> {
     if (driving &&
         fresh &&
         key == LogicalKeyboardKey.keyJ &&
-        model.guidance.skipOffer != null) {
+        model.offer != null) {
       model.skipToNextPlace();
       return done;
     }
@@ -432,21 +444,58 @@ class _KeysState extends State<_Keys> {
       case LogicalKeyboardKey.enter ||
           LogicalKeyboardKey.numpadEnter ||
           LogicalKeyboardKey.space:
-        // These two appear by themselves in the middle of driving, where
-        // space is the handbrake.
-        final sudden = screen == UiScreen.wrecked || screen == UiScreen.result;
-        if (!fresh || sudden && key == LogicalKeyboardKey.space) break;
-        if (_selected case final at?) {
-          Actions.maybeInvoke(at.context!, const ActivateIntent());
-        } else {
-          _settle();
-        }
+        // Space is the handbrake.
+        if (!fresh || _sudden && key == LogicalKeyboardKey.space) break;
+        _press();
       case LogicalKeyboardKey.tab when _selected == null:
         _settle();
       default:
         return pass;
     }
     return done;
+  }
+
+  /// These appear by themselves in the middle of driving.
+  bool get _sudden => switch (_screen) {
+    UiScreen.wrecked || UiScreen.result || UiScreen.scenicEnd => true,
+    _ => false,
+  };
+
+  void _press() {
+    if (_selected case final at?) {
+      Actions.maybeInvoke(at.context!, const ActivateIntent());
+    } else {
+      _settle();
+    }
+  }
+
+  /// A button on a gamepad, pressed anywhere but on the road.
+  void _pad(PadKey key) {
+    _input('pad');
+    model.useTouch(false);
+    if (!_ready) return;
+    if (_screen == UiScreen.opening) return model.pressAnyKey();
+    if (key == PadKey.back) {
+      if (_menu && _screen != UiScreen.start || _screen == UiScreen.photo) {
+        model.back();
+      }
+      return;
+    }
+    if (!_menu) return;
+    switch (key) {
+      case PadKey.up:
+        _move(const _Arrow(TraversalDirection.up));
+      case PadKey.down:
+        _move(const _Arrow(TraversalDirection.down));
+      case PadKey.left:
+        _move(const _Arrow(TraversalDirection.left));
+      case PadKey.right:
+        _move(const _Arrow(TraversalDirection.right));
+      case PadKey.press:
+        // The handbrake is the same button.
+        if (!_sudden || _shown.elapsedMilliseconds > 700) _press();
+      case PadKey.back:
+    }
   }
 
   void _point(Offset at) {

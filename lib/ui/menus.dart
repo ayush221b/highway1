@@ -48,6 +48,7 @@ class _Menus extends StatelessWidget {
         guide ||
         screen == UiScreen.places ||
         screen == UiScreen.journey ||
+        screen == UiScreen.scenic ||
         screen == UiScreen.trips;
     final inset = compact
         ? 12.0
@@ -79,6 +80,8 @@ class _Menus extends StatelessWidget {
                 UiScreen.start || UiScreen.pause => _Guide(model),
                 UiScreen.journey => _JourneyList(model),
                 UiScreen.result => _LegResult(model),
+                UiScreen.scenic => _ScenicList(model),
+                UiScreen.scenicEnd => _ScenicEnd(model),
                 UiScreen.wrecked => _wreck(context),
                 UiScreen.places => _PlacesSheet(model),
                 UiScreen.trips => _TripsScreen(model),
@@ -126,8 +129,8 @@ class _Menus extends StatelessWidget {
           ('Handbrake', 'Space', 'A'),
           ('Shift up / down', 'E / Q', 'RB / LB'),
           ('Road atlas', 'M', '—'),
-          ('Menus', 'Arrows, then Enter', '—'),
-          ('Travel by map', 'J', '—'),
+          ('Menus', 'Arrows, then Enter', 'D-pad, then A'),
+          ('Travel by map', 'J', 'X'),
           ('Change camera', 'C', 'Y'),
           ('Look behind', 'B', 'Left stick press'),
           ('Back on the road', 'R', 'B'),
@@ -527,6 +530,12 @@ class _GuideState extends State<_Guide> {
     final saved = savedTrip?.s ?? model.saved;
     final metric = model.settings.units == Units.metric;
     final inset = compact ? 8.0 : 18.0;
+    // Everything fits a laptop window without scrolling.
+    final row = compact
+        ? 29.0
+        : MediaQuery.sizeOf(context).height < 700
+        ? 43.0
+        : 50.0;
 
     Widget action(
       String title,
@@ -536,20 +545,15 @@ class _GuideState extends State<_Guide> {
     }) => _Rank(
       primary ? 0 : 1,
       child: TextButton(
-        style:
-            _button(
-              dark: !primary,
-              fill: primary ? Coast.white : null,
-              size: compact ? 15.5 : 21,
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 10 : 16,
-                vertical: compact ? 4 : 13,
-              ),
-            ).copyWith(
-              minimumSize: WidgetStatePropertyAll(
-                Size.fromHeight(compact ? 30 : 50),
-              ),
-            ),
+        style: _button(
+          dark: !primary,
+          fill: primary ? Coast.white : null,
+          size: compact ? 15.5 : 21,
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 10 : 16,
+            vertical: compact ? 3 : (row - 24) / 2,
+          ),
+        ).copyWith(minimumSize: WidgetStatePropertyAll(Size.fromHeight(row))),
         onPressed: press,
         child: Row(
           children: [
@@ -594,7 +598,7 @@ class _GuideState extends State<_Guide> {
           size: compact ? 17 : 21,
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 10 : 12,
-            vertical: compact ? 8 : 10,
+            vertical: compact ? 6 : 10,
           ),
         ),
         onPressed: () {
@@ -660,11 +664,11 @@ class _GuideState extends State<_Guide> {
                     10,
                     compact ? 0 : 8,
                     10,
-                    compact ? 8 : 14,
+                    compact ? 5 : 14,
                   ),
                   child: Row(
                     children: [
-                      _Shield(compact ? 44 : 68),
+                      _Shield(compact ? 40 : 68),
                       SizedBox(width: compact ? 12 : 18),
                       Expanded(
                         child: FittedBox(
@@ -709,13 +713,18 @@ class _GuideState extends State<_Guide> {
                     () => model.open(UiScreen.atlas),
                     detail: 'M',
                   ),
-                  action(
-                    'Save',
-                    _saveNow,
-                    detail: _justSaved
-                        ? 'Saved'
-                        : 'Trip ${model.activeSlot + 1}',
-                  ),
+                  // A scenic drive belongs to no trip, so there is nothing
+                  // to save.
+                  if (model.tripAside)
+                    action('Scenic drives', () => model.open(UiScreen.scenic))
+                  else
+                    action(
+                      'Save',
+                      _saveNow,
+                      detail: _justSaved
+                          ? 'Saved'
+                          : 'Trip ${model.activeSlot + 1}',
+                    ),
                   action(
                     model.journey.leg == null
                         ? 'Restart here'
@@ -732,6 +741,7 @@ class _GuideState extends State<_Guide> {
                 ] else ...[
                   continueButton(),
                   action('Story mode', () => model.open(UiScreen.journey)),
+                  action('Scenic drives', () => model.open(UiScreen.scenic)),
                   action(
                     'Start from ${model.places.first.name}',
                     () => model._startNew(model.places.first.s),
@@ -758,19 +768,15 @@ class _GuideState extends State<_Guide> {
                 if (pause)
                   action('Quit to start', model.quit)
                 else
-                  action('Credits', () => model.open(UiScreen.credits)),
-                if (!pause)
+                  action(
+                    'Credits',
+                    () => model.open(UiScreen.credits),
+                    detail: compact ? builtBy : null,
+                  ),
+                if (!pause && !compact)
                   Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      compact ? 10 : 16,
-                      compact ? 6 : 12,
-                      10,
-                      compact ? 0 : 4,
-                    ),
-                    child: Text(
-                      builtBy,
-                      style: _type(compact ? 13 : 16, color: Coast.faded),
-                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 10, 4),
+                    child: Text(builtBy, style: _type(16, color: Coast.faded)),
                   ),
                 if (model.storageError || model.bodywork.storageError)
                   Padding(

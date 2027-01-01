@@ -29,7 +29,9 @@ flutter:
     - assets/fonts/OFL.txt
     - assets/atlas/
     - assets/atlas/places/
+    - assets/scenic/
     - assets/world/
+    - assets/world/forest/
     - assets/world/cars/
     - assets/world/landmarks/
     - assets/world/secret/

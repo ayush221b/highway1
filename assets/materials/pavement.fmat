@@ -6,6 +6,7 @@ material {
   parameters: [
     { type: float, name: grove, default: 0 },
     { type: float, name: wetness, default: 0 },
+    { type: float, name: fine, default: 0 },
     // The tunnel nearby: its mouth and length along the road, the strength of
     // its lamps, and whether it is close. Then how far from the middle its
     // two rows hang, how high, and where the middle is for both carriageways.
@@ -20,6 +21,7 @@ material {
     { type: mat4, name: lamps_b },
     { type: sampler2d, name: asphalt_col, hint: default_white },
     { type: sampler2d, name: asphalt_nor, hint: default_normal },
+    { type: sampler2d, name: floor_col, hint: default_white },
   ],
 }
 
@@ -216,7 +218,20 @@ fragment {
     material.specular = mix(0.54, 0.94, film);
     // Low-frequency gaps in the high canopy. Use the road UVs so the
     // patches stay in place through a change of floating origin.
-    if (material_params.grove > 0.0) {
+    float under = material_params.grove * material_params.fine;
+    if (under > 0.0) {
+      // At High the trees throw real shade. Their litter gathers along the
+      // edge and between the wheel tracks, and hides where the asphalt ends.
+      highp vec2 at = uv * (1365.0 / 4096.0);
+      vec2 dx = dFdx(at) * vec2(0.46875, 0.9375), dy = dFdy(at) * vec2(0.46875, 0.9375);
+      vec3 fallen = textureGrad(floor_col, (0.03125 + fract(at) * 0.9375) * vec2(0.5, 1.0), dx, dy).rgb;
+      float shows = dot(fallen, vec3(1.6, 1.6, 0.6));
+      float gather = smoothstep(-1.25, 0.10, over + 1.6 * age + 0.4 * chips) * (1.0 - max(kerb, deck));
+      float lies = smoothstep(0.0, 0.16, shows - 0.86 + 0.92 * gather * gather - 0.14 * polish + 0.5 * age);
+      color *= mix(vec3(1.0), vec3(0.70, 0.71, 0.72), under * (1.0 - paint));
+      color = mix(color, fallen * vec3(0.66, 0.56, 0.50), under * lies * (0.60 + 0.40 * gather));
+      dust *= 1.0 - under;
+    } else if (material_params.grove > 0.0) {
       float gaps = texture(asphalt_col, uv * (121.0 / 4096.0)).g / mean - 1.0;
       float tips = texture(asphalt_col, uv * (537.0 / 4096.0)).g / mean - 1.0;
       float light = smoothstep(0.045, 0.21, gaps + .42 * tips);

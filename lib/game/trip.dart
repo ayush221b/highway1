@@ -590,8 +590,12 @@ class ArrivalNotice {
     required this.placesFound,
     required this.totalPlaces,
     this.isDestination = false,
+    this.scenic,
   });
 
+  /// About a scenic drive instead of a place: how long it is, or nothing once
+  /// it is over.
+  final String? scenic;
   final int id;
   final String name, description;
   final int stretchIndex, placesFound, totalPlaces;
@@ -749,7 +753,7 @@ class TripNavigator {
   evaluate({
     required double s,
     required double carHeading,
-    Leg? activeLeg,
+    RoadPart? activeLeg,
     bool trackArrivals = true,
     bool metric = false,
   }) {
@@ -791,6 +795,8 @@ class TripNavigator {
 
     // 2. Determine active target (Story leg goal OR chosen destination OR next place ahead).
     final bool isStoryGoal = activeLeg != null;
+    // On a scenic drive nobody minds a driver who goes back for another look.
+    final stroll = activeLeg != null && activeLeg is! Leg;
     TripPlace? storyTarget;
     if (activeLeg != null) {
       TripPlace? closest;
@@ -803,7 +809,11 @@ class TripNavigator {
         }
       }
       storyTarget = TripPlace(
-        name: closest != null && bestD < 8000 ? closest.name : activeLeg.title,
+        name: stroll
+            ? 'End of the drive'
+            : closest != null && bestD < 8000
+            ? closest.name
+            : activeLeg.title,
         s: activeLeg.end,
         description: activeLeg.brief,
       );
@@ -832,7 +842,7 @@ class TripNavigator {
     final double eta = estimateSeconds(clampedS, target.s);
 
     // 3. Wrong-way detection with hysteresis (works southbound & northbound!).
-    if (hasRoute && remaining > 120) {
+    if (hasRoute && !stroll && remaining > 120) {
       final targetDot = goingSouth ? southDot : -southDot;
       if (!_wrongWay && targetDot < -0.35) {
         _wrongWay = true;

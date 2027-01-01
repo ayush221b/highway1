@@ -424,16 +424,10 @@ class Game {
     }
     ui
       ..onStart = ((at) {
-        if (journey.leg case final leg?) {
-          _freeHour ??= conditions.hour;
-          conditions
-            ..weather = leg.weather
-            ..hour = leg.hour;
-        }
-        // Every leg is handed over in one piece.
-        unawaited(
-          drive(at, fresh: journey.leg != null || ui.bodywork.startingFresh),
-        );
+        final part = ui.part;
+        if (part != null) _dress(part);
+        // Every leg and scenic drive is handed over in one piece.
+        unawaited(drive(at, fresh: part != null || ui.bodywork.startingFresh));
       })
       ..onLeaveLeg = (() {
         conditions
@@ -441,6 +435,15 @@ class Game {
           ..weather = ui.settings.weather;
         _freeHour = null;
         sky.settle(conditions);
+      })
+      ..onTripBack = (() {
+        _takeCar(ui.currentDamageJson);
+        // A wreck left behind on a scenic drive is not the trip's car, which
+        // stands on the road.
+        if (_wreckShown) _put(s);
+        _wreckShown = false;
+        _wreckFor = 0;
+        _condition();
       })
       ..onPause = (() => _phase(Phase.paused))
       ..onResume = (() {
@@ -466,11 +469,7 @@ class Game {
       })
       ..onSettings = _apply
       ..onLoadTrip = ((trip) {
-        try {
-          car.damage = CarDamage.load(trip.damage);
-        } catch (_) {
-          car.damage = CarDamage();
-        }
+        _takeCar(trip.damage);
         journey.log = log;
         _foundSecret = trip.secret;
         hat = trip.secret;
@@ -495,6 +494,22 @@ class Game {
     _apply(ui.settings);
   }
 
+  void _takeCar(String saved) {
+    try {
+      car.damage = CarDamage.load(saved);
+    } catch (_) {
+      car.damage = CarDamage();
+    }
+  }
+
+  /// Puts on the light and weather of a chapter or a scenic drive.
+  void _dress(RoadPart part) {
+    _freeHour ??= conditions.hour;
+    conditions
+      ..weather = part.weather
+      ..hour = part.hour;
+  }
+
   void _condition({bool save = false}) {
     ui.bodywork.condition = damage.total == 0
         ? null
@@ -505,7 +520,7 @@ class Game {
             right: damage.right,
           );
     ui.updateDamageSnapshot(damage.save(), damage.total);
-    if (!save) return;
+    if (!save || ui.tripAside) return;
     try {
       _store.write('bodywork', damage.save());
     } catch (_) {
@@ -605,8 +620,12 @@ class Game {
     streets.trafficDensity = v.traffic;
     oncoming.traffic.density = v.traffic;
     if (journey.leg == null) {
-      conditions.weather = v.weather;
-      if (v.time.hour != null) conditions.hour = v.time.hour!;
+      // A scenic drive keeps its own light until somebody asks for another.
+      final mine = !ui.tripAside;
+      if (mine || old?.weather != v.weather) conditions.weather = v.weather;
+      if (v.time.hour case final hour? when mine || old?.time != v.time) {
+        conditions.hour = hour;
+      }
     }
     if (old?.colour != v.colour) {
       carView.setPaint(v.colour.index);
@@ -680,15 +699,7 @@ class Game {
     _startAudio();
     _fadeTo = 0;
     try {
-      if (plan.nextLegIndex case final legIdx?) {
-        final leg = journey.legs[legIdx];
-        _freeHour ??= conditions.hour;
-        conditions
-          ..weather = leg.weather
-          ..hour = leg.hour;
-        sky.settle(conditions);
-      }
-      final north = plan.toS < plan.fromS && plan.nextLegIndex == null;
+      final north = plan.toS < plan.fromS && plan.part == null;
       // Brief roadside drive-off before the atlas opens when skipping on the road.
       if (plan.nextLegIndex == null && ui.screen == UiScreen.driving) {
         _drivingOff = true;
@@ -696,6 +707,10 @@ class Game {
         await _until(() => cancelled(), limit: 650);
         _drivingOff = false;
         if (cancelled()) return;
+      }
+      if (plan.part case final part?) {
+        _dress(part);
+        sky.settle(conditions);
       }
       phase = Phase.travelling;
       ui.showTravelScreen();
@@ -732,7 +747,7 @@ class Game {
       _destination = null;
       _travelFuture = null;
       ui.completeTravel();
-      _phase(Phase.driving);
+      _phase(ui.screen == UiScreen.driving ? Phase.driving : Phase.paused);
     } catch (e, stack) {
       if (cancelled()) return;
       stop();
@@ -1160,7 +1175,7 @@ class Game {
       if (phase == Phase.driving && stage == null) _rules(dt);
       if (phase == Phase.menu && s > world.south.length - 70) _put(_opening);
       if (phase != Phase.opening &&
-          journey.leg == null &&
+          ui.part == null &&
           ui.settings.time == TimeOfDayMode.passing) {
         conditions.hour = (conditions.hour + dt / 260) % 24;
       }
@@ -1204,7 +1219,9 @@ class Game {
       ..shade = 1 - .85 * deep(24, 95)
       ..thrown = deep(4, 60) * LampLights.dim(_night);
     sky.update(dt, conditions, camera.eye, o, conditions.hour);
-    world.wetness = sky.wetness;
+    world
+      ..wetness = sky.wetness
+      ..sunHeight = sky.sunHeight;
     landmarks.update(
       camera.eye,
       o,
@@ -1425,6 +1442,7 @@ class Game {
       'into': lastHit?.name,
       's': s.round(),
       if (journey.leg != null) 'leg': journey.index + 1,
+      'drive': ?ui.scenic.drive?.slug,
     });
     if (journey.state == LegState.running) {
       journey.fail('You wrecked the car');
@@ -1458,6 +1476,7 @@ class Game {
       'beach': ?_beach?.name,
       'seconds': _wadeFor.round(),
       if (journey.leg != null) 'leg': journey.index + 1,
+      'drive': ?ui.scenic.drive?.slug,
     });
     _leaveBeach('drowned');
     _wadeFor = 0;
@@ -1561,6 +1580,7 @@ class Game {
     final off = (state.position - p.position).dot(p.right).abs();
     // The last beach lies beside the end of the road.
     if (s > world.south.length - 70 && off < 30) {
+      if (ui.tripAside) return ui.showScenicEnd(roadEnd: true);
       log.event('route_finished', {
         'minutes': ((time - _started) / 60).round(),
       });
@@ -1614,6 +1634,12 @@ class Game {
       _legFrame(dt);
       return;
     }
+    if (ui.scenic.drive != null) {
+      // The sun moves as slowly as it really does.
+      conditions.hour = (conditions.hour + dt / 3600) % 24;
+      ui.scenicFrame(dt, s);
+      return;
+    }
     _checkpoint += dt;
     if (_checkpoint > 12) {
       _checkpoint = 0;
@@ -1624,11 +1650,16 @@ class Game {
   double _hitAt = -99, _lit = -1;
 
   void _buttons() {
+    if (ui.screen != UiScreen.driving) {
+      controls.menu().forEach((key) => ui.onPad?.call(key));
+    }
+    ui.usingPad = controls.usingPad;
     if (phase != Phase.driving) {
       controls.clear();
       return;
     }
     if (controls.take(Press.pause)) ui.pause();
+    if (controls.take(Press.travel)) ui.skipToNextPlace();
     if (controls.take(Press.photo)) {
       ui
         ..pause()
